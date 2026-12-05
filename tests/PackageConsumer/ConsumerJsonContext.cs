@@ -6,11 +6,9 @@ namespace PackageConsumer;
 
 internal enum Operation { Add, Multiply }
 
-internal sealed record Operands(int[] Values)
-{
-    [JsonIgnore(Condition = JsonIgnoreCondition.Always)]
-    public string InternalNote { get; init; } = "Internal";
-}
+internal sealed record Operands(
+    int[] Values,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.Always)] string InternalNote = "Internal");
 
 public abstract class ToolComponent : ComponentBase, IWebMcpComponent
 {

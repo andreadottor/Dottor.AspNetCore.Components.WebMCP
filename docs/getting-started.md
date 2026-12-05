@@ -41,7 +41,7 @@ Use the generic overload with `JsonTypeInfo<TInput>` and `JsonTypeInfo<TResult>`
 
 The registry accepts up to 32 KiB of input JSON and 256 KiB of result JSON, measured in UTF-8 bytes. The browser checks the input before sending it. The registry checks results after the handler has produced them. Use bounded results to limit allocation as well as payload size.
 
-Interactive Server sends browser arguments through a Blazor SignalR hub. Its default `MaximumReceiveMessageSize` is 32 KiB for the whole incoming message. JSON escaping, invocation identifiers and the hub envelope take part of that budget. The browser adapter measures the escaped arguments and reserves 2 KiB for the envelope, so the usable JSON size varies with the payload. A host configured below the default may reject smaller messages first. Raising the hub limit leaves the library's cap in place.
+Interactive Server sends browser arguments through a Blazor SignalR hub. Its default `MaximumReceiveMessageSize` is 32 KiB for the whole incoming message. JSON escaping, invocation identifiers and the MessagePack hub envelope take part of that budget. The browser adapter measures the serialized argument array and reserves 2 KiB for the envelope, so the usable JSON size varies with the payload. A host configured below the default may reject smaller messages first. Raising the hub limit leaves the library's cap in place.
 
 Interactive WebAssembly uses in-process interop and applies the raw JSON cap without the SignalR budget. Interactive Auto uses the limit for the runtime hosting the component. Local calls to `IWebMcpRegistry.InvokeAsync` bypass the WebMCP browser bridge, but the application transport used to obtain that input can impose its own limit.
 

@@ -343,19 +343,17 @@ public sealed class ToolGenerator : IIncrementalGenerator
                         member is not IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public } property)
                         continue;
 
+                    var constructorBound = constructor?.Parameters.Any(parameter =>
+                        StringComparer.OrdinalIgnoreCase.Equals(parameter.Name, property.Name) &&
+                        SymbolEqualityComparer.Default.Equals(parameter.Type, property.Type)) == true;
+                    if (constructorBound)
+                        boundParameters++;
+
                     if (IsUnconditionallyIgnored(property))
                         continue;
-
-                    if (constructor is not null)
-                    {
-                        var constructorBound = constructor.Parameters.Any(parameter =>
-                            StringComparer.OrdinalIgnoreCase.Equals(parameter.Name, property.Name) &&
-                            SymbolEqualityComparer.Default.Equals(parameter.Type, property.Type));
-                        if (!constructorBound && property.SetMethod?.DeclaredAccessibility != Accessibility.Public)
-                            return null;
-                        if (constructorBound)
-                            boundParameters++;
-                    }
+                    if (constructor is not null && !constructorBound &&
+                        property.SetMethod?.DeclaredAccessibility != Accessibility.Public)
+                        return null;
 
                     var name = Attribute(property, "System.Text.Json.Serialization.JsonPropertyNameAttribute")?
                         .ConstructorArguments[0].Value as string ?? property.Name;

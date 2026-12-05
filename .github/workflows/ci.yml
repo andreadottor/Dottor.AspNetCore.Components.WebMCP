@@ -38,15 +38,16 @@ jobs:
             dotnet test "tests/$suite" -f "$TEST_FRAMEWORK" -c Release --no-build \
               --collect 'XPlat Code Coverage' --logger trx --results-directory "artifacts/$suite"
           done
-      - name: Install Chromium for Playwright
+      - name: Install Chrome Stable for Playwright
         shell: pwsh
         env:
           TEST_FRAMEWORK: "${{ matrix.framework }}"
-        run: "& ./tests/Integration.Tests/bin/Release/$env:TEST_FRAMEWORK/playwright.ps1 install --with-deps chromium"
+        run: "& ./tests/Integration.Tests/bin/Release/$env:TEST_FRAMEWORK/playwright.ps1 install --with-deps chrome"
       - name: Browser integration tests
         env:
           TEST_FRAMEWORK: "${{ matrix.framework }}"
           WEBMCP_TEST_URL: http://127.0.0.1:5080
+          WEBMCP_CHROMIUM: /opt/google/chrome/chrome
         run: |
           for mode in Server WebAssembly Auto; do
             dotnet run --project "samples/Interactive$mode" -c Release --no-build \

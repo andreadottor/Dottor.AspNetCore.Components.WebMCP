@@ -70,6 +70,11 @@ public sealed class BrowserTests
             async () => (await demoTools.get('search_products').execute({ request: { Query: 'a'.repeat(28000) } })).length
             """);
         Assert.Equal(0, largeSearch);
+        var escapedSearchWithinBudget = await page.EvaluateAsync<int>("""
+            async () => (await demoTools.get('search_products')
+                .execute({ request: { Query: String.fromCharCode(92).repeat(7000) } })).length
+            """);
+        Assert.Equal(0, escapedSearchWithinBudget);
         var oversizedSearch = await page.EvaluateAsync<string>("""
             () => demoTools.get('search_products').execute({ request: { Query: 'é'.repeat(17000) } })
                 .catch(error => error.message)
@@ -133,9 +138,9 @@ public sealed class BrowserTests
                 }
                 """);
             await page.WaitForFunctionAsync("demoSocket !== previousDemoSocket && demoSocket.readyState === WebSocket.OPEN");
-            await page.WaitForFunctionAsync("""
+            await WaitForConditionAsync(() => page.EvaluateAsync<bool>("""
                 () => demoTools.get('get_current_count').execute({}).then(count => count === 5, () => false)
-                """);
+                """));
             var afterReconnect = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({ amount: 2 })");
             Assert.Equal(7, afterReconnect);
             await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("7");
@@ -223,12 +228,19 @@ public sealed class BrowserTests
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Unmount first counter" }).ClickAsync();
-        await page.WaitForFunctionAsync("""
+        await WaitForConditionAsync(() => page.EvaluateAsync<bool>("""
             async () => !(await document.modelContext.getTools()).some(tool => tool.name === 'increment_counter')
-            """);
+            """));
         Assert.True(await page.EvaluateAsync<bool>("""
             async tool => document.modelContext.executeTool(tool, { amount: 4 }).then(() => false, () => true)
             """, tool));
+    }
+
+    private static async Task WaitForConditionAsync(Func<Task<bool>> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (!await condition().WaitAsync(timeout.Token))
+            await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
     }
 
     private static Task<IBrowser> LaunchAsync(IPlaywright playwright, bool native = false) =>

@@ -32,8 +32,8 @@ export async function register(id, name, description, schema, readOnlyHint, cons
                     throw new Error("Invalid tool arguments or input exceeds the size limit.");
                 }
 
-                // Blazor serializes the arguments, then sends that JSON string in a hub message.
-                if (usesRemoteInterop && inputEncoder.encode(JSON.stringify(JSON.stringify([invocation, json]))).byteLength
+                // Blazor sends the serialized argument array as a string in a MessagePack hub message.
+                if (usesRemoteInterop && inputEncoder.encode(JSON.stringify([invocation, json])).byteLength
                     > signalRDefaultLimit - signalREnvelopeAllowance) {
                     throw new Error("Invalid tool arguments or input exceeds the size limit.");
                 }
