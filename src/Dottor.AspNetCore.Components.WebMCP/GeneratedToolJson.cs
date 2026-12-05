@@ -47,6 +47,8 @@ public static class GeneratedToolJson
 
         if (schema.TryGetProperty("enum", out var choices))
         {
+            if (!TryReadInteger(input, out _))
+                return false;
             foreach (var choice in choices.EnumerateArray())
                 if (JsonElement.DeepEquals(input, choice))
                     return true;
@@ -85,8 +87,18 @@ public static class GeneratedToolJson
             case "string":
                 return input.ValueKind == JsonValueKind.String;
             case "integer":
+                return TryReadInteger(input, out var integer) &&
+                    (!schema.TryGetProperty("minimum", out var minimum) || integer >= minimum.GetDecimal()) &&
+                    (!schema.TryGetProperty("maximum", out var maximum) || integer <= maximum.GetDecimal());
             case "number":
-                return input.ValueKind == JsonValueKind.Number;
+                return input.ValueKind == JsonValueKind.Number &&
+                    (!schema.TryGetProperty("format", out var format) || (format.GetString() switch
+                    {
+                        "float" => input.TryGetSingle(out var single) && float.IsFinite(single),
+                        "double" => input.TryGetDouble(out var number) && double.IsFinite(number),
+                        "decimal" => input.TryGetDecimal(out _),
+                        _ => true
+                    }));
             case "boolean":
                 return input.ValueKind is JsonValueKind.True or JsonValueKind.False;
             case "null":
@@ -94,6 +106,24 @@ public static class GeneratedToolJson
             default:
                 return false;
         }
+    }
+
+    private static bool TryReadInteger(JsonElement input, out decimal integer)
+    {
+        integer = 0;
+        if (input.ValueKind != JsonValueKind.Number)
+            return false;
+        if (input.TryGetInt64(out var signed))
+        {
+            integer = signed;
+            return true;
+        }
+        if (input.TryGetUInt64(out var unsigned))
+        {
+            integer = unsigned;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>Parses and takes ownership of a generated schema.</summary>

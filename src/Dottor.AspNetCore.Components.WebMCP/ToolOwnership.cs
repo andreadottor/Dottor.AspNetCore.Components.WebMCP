@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -8,7 +9,7 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
     private readonly SemaphoreSlim gate = new(1);
     private IReadOnlyList<WebMcpToolDescriptor> descriptors = [];
     private readonly List<IAsyncDisposable> leases = [];
-    private readonly List<WebMcpRegistry.Registration> retiring = [];
+    private readonly ConcurrentDictionary<string, WebMcpRegistry.Registration> retiring = new();
     private bool disposed;
     private object? currentOwner;
 
@@ -17,7 +18,6 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         await gate.WaitAsync();
         try
         {
-            retiring.RemoveAll(registration => !registration.HasActiveInvocations);
             if (disposed || (ReferenceEquals(owner, currentOwner) &&
                 bindings.Select(binding => binding.Descriptor).SequenceEqual(descriptors)))
                 return;
@@ -49,9 +49,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         {
             if (!cancelActive && lease is WebMcpRegistry.Registration registration)
             {
-                await registration.RetireAsync();
-                if (registration.HasActiveInvocations)
-                    retiring.Add(registration);
+                retiring.TryAdd(registration.Id, registration);
+                await registration.RetireAsync(released => retiring.TryRemove(released.Id, out _));
             }
             else
                 await lease.DisposeAsync();
@@ -59,7 +58,7 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         leases.Clear();
         if (cancelActive)
         {
-            foreach (var registration in retiring)
+            foreach (var registration in retiring.Values)
                 await registration.DisposeAsync();
             retiring.Clear();
         }

@@ -34,13 +34,21 @@ var product = await calculate.Handler(GeneratedToolJson.ParseSchema(
 if (product.GetInt32() != 21)
     throw new InvalidOperationException("The generated binding did not handle nested, renamed DTO properties and enum values.");
 
-try
+foreach (var invalid in new[]
 {
-    await calculate.Handler(GeneratedToolJson.ParseSchema(
-        """{"calculation":{"operation":3,"input":{"Values":[3,7]}}}"""), default);
-    throw new InvalidOperationException("The generated binding accepted an undefined enum value.");
+    """{"calculation":{"operation":3,"input":{"Values":[3,7]}}}""",
+    """{"calculation":{"operation":1.0,"input":{"Values":[3,7]}}}""",
+    """{"calculation":{"operation":1,"input":{"Values":[3],"Values":[7]}}}""",
+    """{"calculation":{"operation":1,"input":{"Values":[2147483648]}}}"""
+})
+{
+    try
+    {
+        await calculate.Handler(GeneratedToolJson.ParseSchema(invalid), default);
+        throw new InvalidOperationException("The generated binding accepted invalid nested JSON.");
+    }
+    catch (WebMcpInputException) { }
 }
-catch (WebMcpInputException) { }
 
 using var schema = JsonDocument.Parse(calculate.Descriptor.InputSchema);
 var operands = schema.RootElement.GetProperty("properties").GetProperty("calculation")

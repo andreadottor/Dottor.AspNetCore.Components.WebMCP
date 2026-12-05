@@ -33,7 +33,10 @@ public sealed class RegistryTests
     [Fact]
     public async Task ConcurrentDuplicateRegistrationHasOneOwnerPerScope()
     {
-        var browser = new Browser(true);
+        var browser = new Browser(true)
+        {
+            PauseRegistration = new(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
         await using var container = Services(browser);
         await using var first = container.CreateAsyncScope();
         await using var second = container.CreateAsyncScope();
@@ -45,6 +48,15 @@ public sealed class RegistryTests
             catch (InvalidOperationException) { return null; }
         }).ToArray();
 
+        try
+        {
+            await browser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.All(attempts, attempt => Assert.False(attempt.IsCompleted));
+        }
+        finally
+        {
+            browser.PauseRegistration.SetResult();
+        }
         var winner = Assert.Single((await Task.WhenAll(attempts)).OfType<IAsyncDisposable>());
         await using var otherLease = await other.RegisterToolAsync(Descriptor,
             (_, _) => ValueTask.FromResult(GeneratedToolJson.ParseSchema("7")));
@@ -74,6 +86,183 @@ public sealed class RegistryTests
         await lease.DisposeAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task DisposalClosesEveryRegistrationBeforeWaitingForBrowserCleanup()
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+        await registry.RegisterToolAsync(Descriptor, Answer);
+        await registry.RegisterToolAsync(Descriptor with { Name = "other" }, Answer);
+        browser.PauseRemoval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var disposal = scope.DisposeAsync().AsTask();
+        try
+        {
+            await browser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Empty(registry.GetTools());
+            foreach (var name in new[] { "answer", "other" })
+                await Assert.ThrowsAsync<WebMcpExecutionException>(() => registry.InvokeAsync(name, Empty).AsTask());
+        }
+        finally
+        {
+            browser.PauseRemoval.SetResult();
+            await disposal.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        Assert.Empty(browser.Registrations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DisconnectedRemovalIsRetriedAfterReconnect(bool disposeRegistry)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+        var lease = await registry.RegisterToolAsync(Descriptor, Answer);
+        browser.Disconnected = true;
+        await lease.DisposeAsync();
+        Assert.Empty(registry.GetTools());
+        Assert.Single(browser.Registrations);
+
+        browser.Disconnected = false;
+        if (disposeRegistry)
+            await ((IAsyncDisposable)registry).DisposeAsync();
+        else
+            Assert.True(await registry.IsSupportedAsync());
+        Assert.Empty(browser.Registrations);
+    }
+
+    [Fact]
+    public async Task RepeatedRegistrationRevokesEachLeaseWithoutAffectingItsReplacement()
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        var lease = await registry.RegisterToolAsync(Descriptor, Answer);
+        for (var index = 0; index < 64; index++)
+        {
+            await lease.DisposeAsync();
+            Assert.Empty(browser.Registrations);
+            var replacement = await registry.RegisterToolAsync(Descriptor, Answer);
+            await lease.DisposeAsync();
+            Assert.Single(browser.Registrations);
+            Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
+            lease = replacement;
+        }
+        await lease.DisposeAsync();
+        Assert.Empty(browser.Registrations);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RetiredRegistrationKeepsItsBridgeOnlyUntilActiveExecutionEnds(bool disposeScope)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = (WebMcpRegistry.Registration)await registry.RegisterToolAsync(Descriptor, async (_, token) =>
+        {
+            await finish.Task.WaitAsync(token);
+            return await Answer(Empty, token);
+        });
+        var invocation = registration.Execute("running", "{}");
+        WebMcpRegistry.Registration? released = null;
+        await registration.RetireAsync(value => released = value);
+        Assert.Empty(browser.Registrations);
+        Assert.Same(registration, registration.Reference.Value);
+        Assert.Null(released);
+        Assert.Equal("1Tool unavailable.", await registration.Execute("late", "{}"));
+
+        await using var replacement = await registry.RegisterToolAsync(Descriptor, Answer);
+        if (disposeScope)
+            await ((IAsyncDisposable)registry).DisposeAsync();
+        else
+            finish.SetResult();
+
+        Assert.Equal(disposeScope ? "2" : "042", await invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Same(registration, released);
+        Assert.Throws<ObjectDisposedException>(() => registration.Reference.Value);
+        if (!disposeScope)
+            Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
+    }
+
+    [Fact]
+    public async Task BrowserCancellationImmediatelyAfterDispatchReachesTheHandler()
+    {
+        await using var container = Services(new Browser(true));
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        await using var lease = await registry.RegisterToolAsync(Descriptor, async (_, token) =>
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return GeneratedToolJson.Null;
+        });
+        var registration = (WebMcpRegistry.Registration)lease;
+        var invocation = registration.Execute("running", "{}");
+        registration.Cancel("running");
+        Assert.Equal("2", await invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task DisposalReleasesTheBridgeEvenIfTheHandlerIgnoresCancellation()
+    {
+        await using var container = Services(new Browser(true));
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var registration = (WebMcpRegistry.Registration)await registry.RegisterToolAsync(Descriptor, async (_, _) =>
+        {
+            await finish.Task;
+            return GeneratedToolJson.Null;
+        });
+
+        var invocation = registration.Execute("running", "{}");
+        try
+        {
+            await registration.DisposeAsync();
+            Assert.False(invocation.IsCompleted);
+            Assert.Throws<ObjectDisposedException>(() => registration.Reference.Value);
+        }
+        finally
+        {
+            finish.TrySetResult();
+        }
+        Assert.Equal("2", await invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Theory]
+    [InlineData(0, 0, null)]
+    [InlineData(1, 0, "Invalid tool arguments.")]
+    [InlineData(0, 1, "Tool result is invalid or exceeds the size limit.")]
+    public async Task LocalPayloadLimitsCountUtf8Bytes(int inputExtra, int outputExtra, string? error)
+    {
+        await using var container = Services(new Browser(false));
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        // The text contains two bytes per character in UTF-8. Include the JSON delimiters.
+        var input = GeneratedToolJson.ParseSchema("{\"value\":\"" + new string('é', (32 * 1024 - 12) / 2) +
+            new string('x', inputExtra) + "\"}");
+        var output = GeneratedToolJson.ParseSchema("\"" + new string('é', (256 * 1024 - 2) / 2) +
+            new string('x', outputExtra) + "\"");
+        var called = false;
+        await using var lease = await registry.RegisterToolAsync(Descriptor, (_, _) =>
+        {
+            called = true;
+            return ValueTask.FromResult(output);
+        });
+
+        if (error is null)
+            Assert.Equal(output.GetString(), (await registry.InvokeAsync("answer", input)).GetString());
+        else
+            Assert.Equal(error, (await Assert.ThrowsAsync<WebMcpExecutionException>(
+                () => registry.InvokeAsync("answer", input).AsTask())).Message);
+        Assert.Equal(inputExtra == 0, called);
     }
 
     [Fact]
@@ -150,6 +339,9 @@ public sealed class RegistryTests
     {
         public int Imports { get; private set; }
         public string? Block { get; set; }
+        public bool Disconnected { get; set; }
+        public TaskCompletionSource? PauseRegistration { get; set; }
+        public TaskCompletionSource? PauseRemoval { get; set; }
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public HashSet<string> Registrations { get; } = [];
 
@@ -162,8 +354,23 @@ public sealed class RegistryTests
         private async ValueTask<T> Complete<T>(string identifier, object?[]? args, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (Disconnected)
+                throw new JSDisconnectedException("The circuit is disconnected.");
             if (identifier == "register")
+            {
                 Registrations.Add((string)args![0]!);
+                if (PauseRegistration is { } registration)
+                {
+                    Entered.TrySetResult();
+                    await registration.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+            }
+
+            if (identifier == "remove" && PauseRemoval is { } removal)
+            {
+                Entered.TrySetResult();
+                await removal.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
 
             if (identifier == Block)
             {

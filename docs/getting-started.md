@@ -18,7 +18,11 @@ Use explicit JSON metadata and an input schema with a typed delegate. Use `Compl
             Completed="@OnCartChanged" />
 ```
 
-See the [catalog sample](../samples/Shared/Catalog.razor) for the corresponding handler and metadata.
+See the [catalog sample](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/samples/Shared/Catalog.razor) for the corresponding handler and metadata.
+
+For no-input tools, mark a parameterless method with `[WebMcpTool]`. A single scalar method parameter maps to one named property in the input object. Both cases use the generated schema and built-in JSON metadata. The explicit Razor component accepts object input with application-provided schema and metadata.
+
+`WebMcpTools.Enabled` controls the entire generated tool set. For independent control, place tool groups in separate owning components or retain individual leases through programmatic registration.
 
 ## Programmatic registration
 
@@ -32,6 +36,16 @@ await using var lease = await registry.RegisterToolAsync(
 ```
 
 Use the generic overload with `JsonTypeInfo<TInput>` and `JsonTypeInfo<TResult>` to bind a typed handler. Use `IsSupportedAsync()` after the interactive render when checking availability in code. The Razor `WebMcpSupported` component exposes `Loading`, `Supported` and `NotSupported` fragments.
+
+## Input and output limits
+
+The registry accepts up to 32 KiB of input JSON and 256 KiB of result JSON, measured in UTF-8 bytes. The browser checks the input before sending it. The registry checks results after the handler has produced them. Use bounded results to limit allocation as well as payload size.
+
+Interactive Server sends browser arguments through a Blazor SignalR hub. Its default `MaximumReceiveMessageSize` is 32 KiB for the whole incoming message. JSON escaping, invocation identifiers and the hub envelope take part of that budget. The browser adapter measures the escaped arguments and reserves 2 KiB for the envelope, so the usable JSON size varies with the payload. A host configured below the default may reject smaller messages first. Raising the hub limit leaves the library's cap in place.
+
+Interactive WebAssembly uses in-process interop and applies the raw JSON cap without the SignalR budget. Interactive Auto uses the limit for the runtime hosting the component. Local calls to `IWebMcpRegistry.InvokeAsync` bypass the WebMCP browser bridge, but the application transport used to obtain that input can impose its own limit.
+
+The preview uses fixed limits. A configurable budget would need to coordinate the browser guard and the application's SignalR configuration. See the [Blazor SignalR guidance](https://learn.microsoft.com/aspnet/core/blazor/fundamentals/signalr?view=aspnetcore-10.0#maximum-receive-message-size).
 
 ## Release the preview
 

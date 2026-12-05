@@ -13,6 +13,18 @@ public sealed class BrowserTests
         var page = await browser.NewPageAsync();
         var pageErrors = new List<string>();
         page.PageError += (_, error) => pageErrors.Add(error);
+        var server = Environment.GetEnvironmentVariable("WEBMCP_TEST_SERVER") == "1";
+        if (server)
+        {
+            await page.AddInitScriptAsync("""
+                window.WebSocket = class extends window.WebSocket {
+                    constructor(...args) {
+                        super(...args);
+                        if (new URL(args[0], location.href).pathname.endsWith('/_blazor')) window.demoSocket = this;
+                    }
+                };
+                """);
+        }
 
         await page.AddInitScriptAsync("""
             const tools = new Map();
@@ -33,6 +45,17 @@ public sealed class BrowserTests
         var increment = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({ amount: 5 })");
         Assert.Equal(5, increment);
         await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("5");
+        var otherPage = await browser.NewPageAsync();
+        await otherPage.AddInitScriptAsync("Object.defineProperty(document, 'modelContext', { value: undefined });");
+        await otherPage.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await Assertions.Expect(otherPage.GetByText("Browser API unavailable", new() { Exact = false })).ToBeVisibleAsync();
+        await otherPage.GetByRole(AriaRole.Button, new() { Name = "Refresh tools" }).ClickAsync();
+        await otherPage.GetByLabel("Tool", new() { Exact = true }).SelectOptionAsync("increment_counter");
+        await otherPage.GetByLabel("JSON arguments").FillAsync("""{"amount":3}""");
+        await otherPage.GetByRole(AriaRole.Button, new() { Name = "Run tool" }).ClickAsync();
+        await Assertions.Expect(otherPage.GetByTestId("counter")).ToHaveTextAsync("3");
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("5");
+        await otherPage.CloseAsync();
 
         var product = await page.EvaluateAsync<string>("""
             async () => {
@@ -43,6 +66,32 @@ public sealed class BrowserTests
         Assert.Equal("Desk lamp", product);
         await Assertions.Expect(page.GetByText("Field notebook", new() { Exact = true })).ToHaveCountAsync(0);
 
+        var largeSearch = await page.EvaluateAsync<int>("""
+            async () => (await demoTools.get('search_products').execute({ request: { Query: 'a'.repeat(28000) } })).length
+            """);
+        Assert.Equal(0, largeSearch);
+        var oversizedSearch = await page.EvaluateAsync<string>("""
+            () => demoTools.get('search_products').execute({ request: { Query: 'é'.repeat(17000) } })
+                .catch(error => error.message)
+            """);
+        Assert.Equal("Invalid tool arguments or input exceeds the size limit.", oversizedSearch);
+        if (server)
+        {
+            var oversizedEnvelope = await page.EvaluateAsync<string>("""
+                () => demoTools.get('search_products').execute({ request: { Query: String.fromCharCode(92).repeat(15000) } })
+                    .catch(error => error.message)
+                """);
+            Assert.Equal("Invalid tool arguments or input exceeds the size limit.", oversizedEnvelope);
+        }
+        else
+        {
+            var escapedSearch = await page.EvaluateAsync<int>("""
+                async () => (await demoTools.get('search_products')
+                    .execute({ request: { Query: String.fromCharCode(92).repeat(15000) } })).length
+                """);
+            Assert.Equal(0, escapedSearch);
+        }
+
         await page.EvaluateAsync("() => demoTools.get('add_product').execute({ productId: 2 })");
         await page.WaitForFunctionAsync("window.demoTools.has('remove_product')");
         await page.EvaluateAsync("() => demoTools.get('remove_product').execute({ ProductId: 2 })");
@@ -52,6 +101,16 @@ public sealed class BrowserTests
             () => demoTools.get('increment_counter').execute({ amount: 'invalid' }).catch(error => error.message)
             """);
         Assert.Equal("Invalid tool arguments.", invalid);
+
+        var immediatelyCanceled = await page.EvaluateAsync<string>("""
+            () => {
+                const abort = new AbortController();
+                const execution = demoTools.get('refresh_catalog').execute({}, { signal: abort.signal });
+                abort.abort();
+                return execution.catch(error => error.name);
+            }
+            """);
+        Assert.Equal("AbortError", immediatelyCanceled);
 
         await page.EvaluateAsync("""
             () => {
@@ -64,6 +123,23 @@ public sealed class BrowserTests
         var canceled = await page.EvaluateAsync<string>("() => { demoAbort.abort(); return demoRun; }");
         Assert.Equal("AbortError", canceled);
         await Assertions.Expect(page.GetByText("Refresh canceled.", new() { Exact = true })).ToBeVisibleAsync();
+
+        if (server)
+        {
+            await page.EvaluateAsync("""
+                () => {
+                    window.previousDemoSocket = demoSocket;
+                    demoSocket.close(4000);
+                }
+                """);
+            await page.WaitForFunctionAsync("demoSocket !== previousDemoSocket && demoSocket.readyState === WebSocket.OPEN");
+            await page.WaitForFunctionAsync("""
+                () => demoTools.get('get_current_count').execute({}).then(count => count === 5, () => false)
+                """);
+            var afterReconnect = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({ amount: 2 })");
+            Assert.Equal(7, afterReconnect);
+            await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("7");
+        }
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
         await page.WaitForFunctionAsync("!window.demoTools.has('search_products')");
@@ -128,6 +204,31 @@ public sealed class BrowserTests
             """, tool);
         Assert.Equal("4", result);
         await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("4");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async () => (await document.modelContext.getTools())
+                .some(tool => tool.name === 'get_current_count' && tool.annotations?.readOnlyHint === true)
+            """));
+
+        await page.EvaluateAsync("""
+            async () => {
+                const refresh = (await document.modelContext.getTools()).find(tool => tool.name === 'refresh_catalog');
+                window.nativeAbort = new AbortController();
+                window.nativeRefresh = document.modelContext.executeTool(refresh, {}, { signal: nativeAbort.signal })
+                    .catch(error => error.name);
+            }
+            """);
+        await Assertions.Expect(page.GetByText("Refreshing…", new() { Exact = true })).ToBeVisibleAsync();
+        Assert.Equal("AbortError", await page.EvaluateAsync<string>("() => { nativeAbort.abort(); return nativeRefresh; }"));
+        await Assertions.Expect(page.GetByText("Refresh canceled.", new() { Exact = true })).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Unmount first counter" }).ClickAsync();
+        await page.WaitForFunctionAsync("""
+            async () => !(await document.modelContext.getTools()).some(tool => tool.name === 'increment_counter')
+            """);
+        Assert.True(await page.EvaluateAsync<bool>("""
+            async tool => document.modelContext.executeTool(tool, { amount: 4 }).then(() => false, () => true)
+            """, tool));
     }
 
     private static Task<IBrowser> LaunchAsync(IPlaywright playwright, bool native = false) =>

@@ -7,7 +7,7 @@ namespace Dottor.AspNetCore.Components.WebMCP;
 /// <param name="Description">A description of what the agent can do with the tool.</param>
 /// <param name="InputSchema">A JSON Schema object serialized as a string.</param>
 /// <param name="ReadOnlyHint">Whether the tool only reads application state.</param>
-/// <param name="ConsequentialHint">Whether an agent should ask for confirmation.</param>
+/// <param name="ConsequentialHint">Whether the tool performs significant, real-world or irreversible actions.</param>
 public sealed record WebMcpToolDescriptor(
     string Name, string Description, string InputSchema,
     bool ReadOnlyHint = false, bool ConsequentialHint = false);

@@ -6,9 +6,13 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +54,9 @@ jobs:
             sample=$!
             trap 'kill "$sample" 2>/dev/null || true' EXIT
             curl --fail --retry 30 --retry-connrefused --retry-delay 1 --silent "$WEBMCP_TEST_URL" > /dev/null
-            dotnet test tests/Integration.Tests -f "$TEST_FRAMEWORK" -c Release --no-build \
+            server=1
+            if [[ "$mode" == WebAssembly ]]; then server=0; fi
+            WEBMCP_TEST_SERVER="$server" dotnet test tests/Integration.Tests -f "$TEST_FRAMEWORK" -c Release --no-build \
               --logger trx --results-directory "artifacts/browser-$mode"
             kill "$sample"
             wait "$sample" || true

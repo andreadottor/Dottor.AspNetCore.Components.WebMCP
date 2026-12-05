@@ -10,7 +10,7 @@ namespace Dottor.AspNetCore.Components.WebMCP;
 internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegistry> logger)
     : IWebMcpRegistry, IAsyncDisposable
 {
-    internal const int MaxInputBytes = 32 * 1024;
+    private const int MaxInputBytes = 32 * 1024;
     private const int MaxOutputBytes = 256 * 1024;
     private readonly ConcurrentDictionary<string, Registration> tools = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, Registration> retired = new(StringComparer.Ordinal);
@@ -66,7 +66,8 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             try
             {
                 object?[] arguments = [registration.Id, descriptor.Name, descriptor.Description,
-                    descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference];
+                    descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference,
+                    MaxInputBytes, js is not IJSInProcessRuntime];
                 if (cancellationToken.CanBeCanceled)
                     await adapter.InvokeVoidAsync("register", cancellationToken, arguments);
                 else
@@ -148,15 +149,15 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         }
     }
 
-    private async ValueTask RemoveAsync(Registration registration, bool cancelActive)
+    private async ValueTask RemoveAsync(Registration registration, Action<Registration>? onReleased = null)
     {
         await gate.WaitAsync();
         try
         {
-            if (!cancelActive && !disposed)
+            if (onReleased is not null && !disposed)
                 retired.TryAdd(registration.Id, registration);
 
-            registration.Close(cancelActive || disposed);
+            registration.Close(cancelActive: onReleased is null || disposed, onReleased);
             if (tools.TryRemove(new KeyValuePair<string, Registration>(registration.Descriptor.Name, registration)))
                 await ForgetBrowserToolAsync(registration.Id);
         }
@@ -176,15 +177,15 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
 
             disposed = true;
             foreach (var registration in tools.Values)
-            {
                 registration.Close();
-                await ForgetBrowserToolAsync(registration.Id);
-            }
-
             foreach (var registration in retired.Values)
                 registration.Close();
             retired.Clear();
+
+            var removals = pendingRemovals.Concat(tools.Values.Select(registration => registration.Id)).ToArray();
             tools.Clear();
+            foreach (var id in removals)
+                await ForgetBrowserToolAsync(id);
             pendingRemovals.Clear();
             if (module is not null)
             {
@@ -208,6 +209,7 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         private readonly Dictionary<string, Invocation> active = new(StringComparer.Ordinal);
         private readonly object sync = new();
         private bool closed;
+        private Action<Registration>? onReleased;
 
         [DynamicDependency(nameof(Execute), typeof(Registration))]
         [DynamicDependency(nameof(Cancel), typeof(Registration))]
@@ -319,28 +321,20 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             }
         }
 
-        internal void Close(bool cancelActive = true)
+        internal void Close(bool cancelActive = true, Action<Registration>? onReleased = null)
         {
             lock (sync)
             {
                 closed = true;
+                this.onReleased ??= onReleased;
                 if (cancelActive)
                 {
                     foreach (var invocation in active.Values)
                         invocation.Cancel();
                 }
 
-                if (active.Count == 0)
+                if (cancelActive || active.Count == 0)
                     ReleaseBridge();
-            }
-        }
-
-        internal bool HasActiveInvocations
-        {
-            get
-            {
-                lock (sync)
-                    return active.Count != 0;
             }
         }
 
@@ -348,6 +342,9 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         {
             Reference.Dispose();
             owner.retired.TryRemove(Id, out _);
+            var released = onReleased;
+            onReleased = null;
+            released?.Invoke(this);
         }
 
         private sealed class Invocation(CancellationTokenSource source)
@@ -357,8 +354,8 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             internal void Cancel() => cancellation ??= source.CancelAsync();
         }
 
-        internal ValueTask RetireAsync() => owner.RemoveAsync(this, cancelActive: false);
+        internal ValueTask RetireAsync(Action<Registration> onReleased) => owner.RemoveAsync(this, onReleased);
 
-        public ValueTask DisposeAsync() => owner.RemoveAsync(this, cancelActive: true);
+        public ValueTask DisposeAsync() => owner.RemoveAsync(this);
     }
 }

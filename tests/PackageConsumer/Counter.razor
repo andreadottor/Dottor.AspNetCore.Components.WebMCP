@@ -12,15 +12,15 @@
 
     protected override void OnInitialized() => Instance = this;
 
-    [WebMcpToolAttribute]
+    [WebMcpTool]
     [Description("Increments the input value.")]
     private int Increment(int value = 5) => value + 1;
 
-    [WebMcpToolAttribute]
+    [WebMcpTool]
     [Description("Echoes any JSON value.")]
     private JsonElement Echo(JsonElement value) => value;
 
-    [WebMcpToolAttribute("calculate")]
+    [WebMcpTool("calculate")]
     [Description("Calculates a result from nested operands.")]
     private ValueTask<int> Calculate(Calculation calculation, CancellationToken token)
     {

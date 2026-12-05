@@ -1,0 +1,16 @@
+- name: Overview
+  href: index.md
+- name: Getting started
+  href: getting-started.md
+- name: Source generator
+  href: source-generator.md
+- name: Supported types and validation
+  href: supported-types.md
+- name: Browser compatibility
+  href: browser-compatibility.md
+- name: Security
+  href: security.md
+- name: Preview limitations
+  href: limitations.md
+- name: API reference
+  href: api/toc.yml
