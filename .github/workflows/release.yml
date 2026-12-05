@@ -1,0 +1,39 @@
+name: NuGet release
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - name: Build and verify the release package
+        env:
+          RELEASE_TAG: "${{ github.event.release.tag_name }}"
+        run: |
+          package=src/Dottor.AspNetCore.Components.WebMCP
+          version="$(dotnet msbuild "$package/Dottor.AspNetCore.Components.WebMCP.csproj" -getProperty:Version)"
+          test "$RELEASE_TAG" = "v$version"
+          dotnet pack "$package" -c Release -o artifacts/packages
+          tests/verify-package.sh artifacts/packages "$version"
+      - uses: NuGet/login@v1
+        id: login
+        with:
+          user: "${{ vars.NUGET_USER }}"
+      - name: Publish to NuGet.org
+        env:
+          NUGET_API_KEY: "${{ steps.login.outputs.NUGET_API_KEY }}"
+        run: dotnet nuget push artifacts/packages/*.nupkg --source https://api.nuget.org/v3/index.json

@@ -1,0 +1,7 @@
+<Project>
+  <Import Project="../Directory.Build.props" />
+  <PropertyGroup>
+    <SampleFramework Condition="'$(SampleFramework)' == ''">net11.0</SampleFramework>
+    <TargetFramework>$(SampleFramework)</TargetFramework>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,32 @@
+@implements IWebMcpComponent
+<WebMcpTools Owner="this" />
+
+<section class="panel">
+    <h2>Counter</h2>
+    <output class="count" aria-label="Current count" data-testid="counter">@count</output>
+    <div class="actions">
+        <button @onclick="() => Increment(1)">Increment</button>
+        <button @onclick="() => Decrement()">Decrement</button>
+        <button @onclick="Reset">Reset</button>
+    </div>
+</section>
+
+@code {
+    private int count;
+
+    [WebMcpToolAttribute("increment_counter")]
+    [Description("Increments the current counter.")]
+    private int Increment([Description("Amount to add")] int amount = 1) => count = checked(count + amount);
+
+    [WebMcpToolAttribute("decrement_counter")]
+    [Description("Decrements the current counter.")]
+    private int Decrement(int amount = 1) => count = checked(count - amount);
+
+    [WebMcpToolAttribute("reset_counter")]
+    [Description("Sets the counter to zero.")]
+    private void Reset() => count = 0;
+
+    [WebMcpToolAttribute("get_current_count", ReadOnlyHint = true)]
+    [Description("Reads the current counter.")]
+    private int Read() => count;
+}

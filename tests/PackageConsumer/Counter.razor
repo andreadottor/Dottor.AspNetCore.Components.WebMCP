@@ -1,0 +1,25 @@
+@namespace PackageConsumer
+@using System.ComponentModel
+@using Dottor.AspNetCore.Components.WebMCP
+@implements IWebMcpComponent
+@attribute [WebMcpJsonContext(typeof(ConsumerJsonContext))]
+
+<WebMcpTools Owner="this" />
+
+@code {
+    internal static Counter? Instance { get; private set; }
+
+    protected override void OnInitialized() => Instance = this;
+
+    [WebMcpToolAttribute]
+    [Description("Increments the input value.")]
+    private int Increment(int value = 5) => value + 1;
+    [WebMcpToolAttribute("calculate")]
+    [Description("Calculates a result from nested operands.")]
+    private ValueTask<int> Calculate(Calculation calculation, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var values = calculation.Input.Values;
+        return ValueTask.FromResult(calculation.Operation == Operation.Add ? values.Sum() : values.Aggregate(1, (a, b) => a * b));
+    }
+}

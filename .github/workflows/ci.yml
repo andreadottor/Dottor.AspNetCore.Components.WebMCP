@@ -1,0 +1,68 @@
+name: CI
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        framework: [net10.0, net11.0]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+      - run: dotnet restore -p:SampleFramework="$TEST_FRAMEWORK"
+        env:
+          TEST_FRAMEWORK: "${{ matrix.framework }}"
+      - run: dotnet build -c Release --no-restore -p:SampleFramework="$TEST_FRAMEWORK"
+        env:
+          TEST_FRAMEWORK: "${{ matrix.framework }}"
+      - name: Unit and generator tests with coverage
+        env:
+          TEST_FRAMEWORK: "${{ matrix.framework }}"
+        run: |
+          for suite in Runtime.Tests Generators.Tests; do
+            dotnet test "tests/$suite" -f "$TEST_FRAMEWORK" -c Release --no-build \
+              --collect 'XPlat Code Coverage' --logger trx --results-directory "artifacts/$suite"
+          done
+      - name: Install Chromium for Playwright
+        shell: pwsh
+        env:
+          TEST_FRAMEWORK: "${{ matrix.framework }}"
+        run: "& ./tests/Integration.Tests/bin/Release/$env:TEST_FRAMEWORK/playwright.ps1 install --with-deps chromium"
+      - name: Browser integration tests
+        env:
+          TEST_FRAMEWORK: "${{ matrix.framework }}"
+          WEBMCP_TEST_URL: http://127.0.0.1:5080
+        run: |
+          for mode in Server WebAssembly Auto; do
+            dotnet run --project "samples/Interactive$mode" -c Release --no-build \
+              -p:SampleFramework="$TEST_FRAMEWORK" --urls "$WEBMCP_TEST_URL" > "artifacts/$mode.log" 2>&1 &
+            sample=$!
+            trap 'kill "$sample" 2>/dev/null || true' EXIT
+            curl --fail --retry 30 --retry-connrefused --retry-delay 1 --silent "$WEBMCP_TEST_URL" > /dev/null
+            dotnet test tests/Integration.Tests -f "$TEST_FRAMEWORK" -c Release --no-build \
+              --logger trx --results-directory "artifacts/browser-$mode"
+            kill "$sample"
+            wait "$sample" || true
+            trap - EXIT
+          done
+      - name: Verify the preview package
+        if: matrix.framework == 'net11.0'
+        run: |
+          dotnet pack src/Dottor.AspNetCore.Components.WebMCP -c Release --no-build -o artifacts/packages
+          tests/verify-package.sh artifacts/packages
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verification-${{ matrix.framework }}
+          path: artifacts/

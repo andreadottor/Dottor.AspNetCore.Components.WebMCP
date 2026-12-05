@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <IsPackable>true</IsPackable>
+    <PackageId>Dottor.AspNetCore.Components.WebMCP</PackageId>
+    <Version>0.1.0-preview.1</Version>
+    <Authors>Andrea Dottor</Authors>
+    <Description>WebMCP integration for Blazor with strongly typed, source-generated tools.</Description>
+    <RepositoryUrl>https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP</RepositoryUrl>
+    <PackageProjectUrl>$(RepositoryUrl)</PackageProjectUrl>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>blazor;webmcp;ai;source-generator</PackageTags>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" />
+    <ProjectReference Include="../Dottor.AspNetCore.Components.WebMCP.Generators/Dottor.AspNetCore.Components.WebMCP.Generators.csproj"
+                      OutputItemType="Analyzer" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="../Dottor.AspNetCore.Components.WebMCP.Generators/bin/$(Configuration)/netstandard2.0/Dottor.AspNetCore.Components.WebMCP.Generators.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="../../README.md" Pack="true" PackagePath="/" />
+  </ItemGroup>
+</Project>

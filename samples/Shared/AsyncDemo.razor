@@ -1,0 +1,41 @@
+@implements IWebMcpComponent
+<WebMcpTools Owner="this" />
+
+<section class="panel">
+    <h2>Async operation</h2>
+    <p aria-live="polite">@status</p>
+    <button @onclick="() => RefreshCatalog(false, default)">Run refresh</button>
+</section>
+
+@code {
+    private string status = "Ready to refresh.";
+
+    [WebMcpToolAttribute("refresh_catalog")]
+    [Description("Runs a simulated catalog refresh. Pass fail=true to exercise error handling.")]
+    private async Task<string> RefreshCatalog(bool fail = false, CancellationToken cancellationToken = default)
+    {
+        status = "Refreshing…";
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(750), cancellationToken);
+            if (fail)
+                throw new InvalidOperationException("Simulated upstream failure.");
+            return status = "Catalog refreshed.";
+        }
+        catch (OperationCanceledException)
+        {
+            status = "Refresh canceled.";
+            StateHasChanged();
+            throw;
+        }
+        catch (InvalidOperationException)
+        {
+            status = "Refresh failed.";
+            if (cancellationToken == default)
+                return status;
+            throw;
+        }
+    }
+}
