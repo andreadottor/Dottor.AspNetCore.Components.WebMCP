@@ -41,7 +41,12 @@ public sealed class BrowserTests
             """);
 
         await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
-        await page.WaitForFunctionAsync("window.demoTools.has('increment_counter')");
+        await page.WaitForFunctionAsync("demoTools.has('increment_counter') && demoTools.has('reset_counter')");
+        var defaultAmount = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({})");
+        Assert.Equal(1, defaultAmount);
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("1");
+        Assert.True(await page.EvaluateAsync<bool>("async () => await demoTools.get('reset_counter').execute({}) === null"));
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("0");
         var increment = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({ amount: 5 })");
         Assert.Equal(5, increment);
         await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("5");
@@ -59,7 +64,7 @@ public sealed class BrowserTests
 
         var product = await page.EvaluateAsync<string>("""
             async () => {
-                const products = await demoTools.get('search_products').execute({ request: { Query: 'lamp' } });
+                const products = await demoTools.get('search_products').execute({ Query: 'lamp' });
                 return products[0].Name;
             }
             """);
@@ -67,23 +72,23 @@ public sealed class BrowserTests
         await Assertions.Expect(page.GetByText("Field notebook", new() { Exact = true })).ToHaveCountAsync(0);
 
         var largeSearch = await page.EvaluateAsync<int>("""
-            async () => (await demoTools.get('search_products').execute({ request: { Query: 'a'.repeat(28000) } })).length
+            async () => (await demoTools.get('search_products').execute({ Query: 'a'.repeat(28000) })).length
             """);
         Assert.Equal(0, largeSearch);
         var escapedSearchWithinBudget = await page.EvaluateAsync<int>("""
             async () => (await demoTools.get('search_products')
-                .execute({ request: { Query: String.fromCharCode(92).repeat(7000) } })).length
+                .execute({ Query: String.fromCharCode(92).repeat(7000) })).length
             """);
         Assert.Equal(0, escapedSearchWithinBudget);
         var oversizedSearch = await page.EvaluateAsync<string>("""
-            () => demoTools.get('search_products').execute({ request: { Query: 'é'.repeat(17000) } })
+            () => demoTools.get('search_products').execute({ Query: 'é'.repeat(17000) })
                 .catch(error => error.message)
             """);
         Assert.Equal("Invalid tool arguments or input exceeds the size limit.", oversizedSearch);
         if (server)
         {
             var oversizedEnvelope = await page.EvaluateAsync<string>("""
-                () => demoTools.get('search_products').execute({ request: { Query: String.fromCharCode(92).repeat(15000) } })
+                () => demoTools.get('search_products').execute({ Query: String.fromCharCode(92).repeat(15000) })
                     .catch(error => error.message)
                 """);
             Assert.Equal("Invalid tool arguments or input exceeds the size limit.", oversizedEnvelope);
@@ -92,15 +97,19 @@ public sealed class BrowserTests
         {
             var escapedSearch = await page.EvaluateAsync<int>("""
                 async () => (await demoTools.get('search_products')
-                    .execute({ request: { Query: String.fromCharCode(92).repeat(15000) } })).length
+                    .execute({ Query: String.fromCharCode(92).repeat(15000) })).length
                 """);
             Assert.Equal(0, escapedSearch);
         }
 
+        await page.EvaluateAsync("() => { window.originalAdd = demoTools.get('add_product'); }");
+        Assert.False(await page.EvaluateAsync<bool>("() => demoTools.has('checkout')"));
         await page.EvaluateAsync("() => demoTools.get('add_product').execute({ productId: 2 })");
-        await page.WaitForFunctionAsync("window.demoTools.has('remove_product')");
-        await page.EvaluateAsync("() => demoTools.get('remove_product').execute({ ProductId: 2 })");
-        await page.WaitForFunctionAsync("!window.demoTools.has('remove_product')");
+        await page.WaitForFunctionAsync("demoTools.has('remove_product') && demoTools.has('checkout')");
+        var checkedOut = await page.EvaluateAsync<int>("async () => (await demoTools.get('checkout').execute({})).Items");
+        Assert.Equal(1, checkedOut);
+        await page.WaitForFunctionAsync("!demoTools.has('remove_product') && !demoTools.has('checkout')");
+        Assert.True(await page.EvaluateAsync<bool>("() => demoTools.get('add_product') === window.originalAdd"));
 
         var invalid = await page.EvaluateAsync<string>("""
             () => demoTools.get('increment_counter').execute({ amount: 'invalid' }).catch(error => error.message)
@@ -135,6 +144,10 @@ public sealed class BrowserTests
             }
             """);
         Assert.Equal("AbortError", immediatelyCanceled);
+
+        var refreshed = await page.EvaluateAsync<string>("() => demoTools.get('refresh_catalog_quick').execute({})");
+        Assert.Equal("Catalog refreshed.", refreshed);
+        await Assertions.Expect(page.GetByText(refreshed, new() { Exact = true })).ToBeVisibleAsync();
 
         if (server)
         {

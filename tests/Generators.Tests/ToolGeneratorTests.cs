@@ -23,7 +23,7 @@ public sealed class ToolGeneratorTests
         using Microsoft.AspNetCore.Components;
 
         namespace Test.Tools;
-        public partial class Example : ComponentBase, IWebMcpComponent
+        public partial class Example : ComponentBase
         {
             public static Example? Instance;
             protected override void OnInitialized() => Instance = this;
@@ -141,7 +141,7 @@ public sealed class ToolGeneratorTests
 
     [Theory]
     [InlineData("public partial class Example", "public class Example", "WMCP010")]
-    [InlineData("ComponentBase, IWebMcpComponent", "ComponentBase", "WMCP006")]
+    [InlineData("Example : ComponentBase", "Example", "WMCP006")]
     [InlineData("AddAsync(int required", "AddAsync<T>(int required", "WMCP005")]
     [InlineData("AddAsync(int required", "AddAsync(ref int required", "WMCP007")]
     [InlineData("current_text", "invalid name", "WMCP009")]
@@ -161,6 +161,41 @@ public sealed class ToolGeneratorTests
             Assert.True(diagnostic.Location.IsInSource);
             Assert.Equal(diagnosticId == "WMCP004" ? DiagnosticSeverity.Warning : DiagnosticSeverity.Error, diagnostic.Severity);
         });
+    }
+
+    [Theory]
+    [InlineData("private bool CanRun => true;", "this.@CanRun")]
+    [InlineData("private bool CanRun() => true;", "this.@CanRun()")]
+    public void AvailabilityUsesAStaticallyBoundMember(string member, string expectedAccess)
+    {
+        var source = Source.Replace("[WebMcpToolAttribute]", "[WebMcpTool(EnabledWhen = nameof(CanRun))]", StringComparison.Ordinal)
+            .Replace("public static Example? Instance;", member + " public static Example? Instance;", StringComparison.Ordinal);
+        CreateDriver().RunGeneratorsAndUpdateCompilation(Compilation(source), out var updated, out var diagnostics);
+
+        Assert.Empty(diagnostics);
+        Assert.Empty(updated.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+        var generated = Assert.Single(updated.SyntaxTrees.Skip(1)).ToString();
+        Assert.Contains("IsAvailable = () => " + expectedAccess + " }", generated);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("private bool CanRun;")]
+    [InlineData("private static bool CanRun => true;")]
+    [InlineData("private bool? CanRun => true;")]
+    [InlineData("private bool CanRun(int arg = 0) => true;")]
+    [InlineData("private Task<bool> CanRun() => Task.FromResult(true);")]
+    [InlineData("private bool CanRun { set { } }")]
+    public void InvalidAvailabilityReportsDiagnosticAtTheTool(string member)
+    {
+        var source = Source.Replace("[WebMcpToolAttribute]", """[WebMcpTool(EnabledWhen = "CanRun")]""", StringComparison.Ordinal)
+            .Replace("public static Example? Instance;", member + " public static Example? Instance;", StringComparison.Ordinal);
+
+        var result = CreateDriver().RunGenerators(Compilation(source)).GetRunResult();
+
+        var diagnostic = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Id == "WMCP013");
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal("AddAsync", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
     }
 
     private static GeneratorDriver CreateDriver() => CSharpGeneratorDriver.Create(

@@ -1,28 +1,123 @@
 # Getting started
 
-Install the single package and call `builder.Services.AddWebMcp()`. Mount `WebMcpTools Owner="this"` in the same interactive component that implements `IWebMcpComponent`. Attribute methods explicitly and add descriptions. Run the server project for hosted WebAssembly and Auto. Register services in the client project as well as the server whenever prerendering is enabled.
+Install the package and call `builder.Services.AddWebMcp()`. Put tool declarations in an interactive component. Register the services in both the server and client projects when prerendering Interactive WebAssembly or Interactive Auto.
 
-## Razor tool
-
-Use explicit JSON metadata and an input schema with a typed delegate. Use `Completed` to rerender state owned by the parent through Blazor's normal event handling.
+## Razor tools
 
 ```razor
-<WebMcpTool TInput="CartChange" TResult="CartSummary"
-            Name="remove_product"
-            Description="Removes an item from the cart."
-            InputSchema="@RemoveSchema"
-            Handler="RemoveProduct"
-            InputType="SampleJsonContext.Default.CartChange"
-            ResultType="SampleJsonContext.Default.CartSummary"
-            Enabled="@CanRemove"
-            Completed="@OnCartChanged" />
+@using Dottor.AspNetCore.Components.WebMCP
+
+<WebMcpAction Name="reset_counter" Description="Resets the counter." Handler="ResetCounter" />
+<WebMcpInputTool TInput="int" TResult="int" Name="increment_counter"
+                 Description="Increments the counter." ParameterName="amount"
+                 ParameterDescription="Amount to add." DefaultValue="1"
+                 Handler="IncrementCounter" />
+
+<output>@count</output>
+
+@code {
+    private int count;
+
+    private void ResetCounter() => count = 0;
+    private int IncrementCounter(int amount) => count += amount;
+}
 ```
 
-See the [catalog sample](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/samples/Shared/Catalog.razor) for the corresponding handler and metadata.
+`reset_counter` accepts `{}` and returns JSON null. `increment_counter` accepts `{"amount":3}` and returns the new count. Supplying `DefaultValue` makes the named property optional and adds its default to the schema. Without a default, the property is required. `ParameterDescription` is optional.
 
-For no-input tools, mark a parameterless method with `[WebMcpTool]`. A single scalar method parameter maps to one named property in the input object. Both cases use the generated schema and built-in JSON metadata. The explicit Razor component accepts object input with application-provided schema and metadata.
+| Handler return type | Component | Parameter |
+| --- | --- | --- |
+| `void`, `Task` | `WebMcpAction` | `Handler` |
+| `ValueTask` | `WebMcpAction` | `ValueTaskHandler` |
+| `TResult` | `WebMcpFunction<TResult>` or `WebMcpInputTool<TInput,TResult>` | `Handler` |
+| `Task<TResult>` | `WebMcpFunction<TResult>` or `WebMcpInputTool<TInput,TResult>` | `TaskHandler` |
+| `ValueTask<TResult>` | `WebMcpFunction<TResult>` or `WebMcpInputTool<TInput,TResult>` | `ValueTaskHandler` |
 
-`WebMcpTools.Enabled` controls the entire generated tool set. For independent control, place tool groups in separate owning components or retain individual leases through programmatic registration.
+Choose one handler parameter. Use a method group on the owning component for automatic rendering. `WebMcpAction.Handler` uses Blazor's `EventCallback`, and the typed delegate components use the delegate target's Blazor event handling when available. Specify `Completed` when a typed handler is on a service or captured by a closure and the owner needs to render. Use `Enabled` to toggle a Razor tool. Use attributed methods or advanced registration when the handler needs a cancellation token.
+
+### DTO inputs and results
+
+Omit `ParameterName` to bind the complete WebMCP input object to your DTO. Supply a source-generated `JsonContext` (or `InputType` and `ResultType`). Use a context that emits serialization metadata for the DTO input. WebMCP exports the input schema from that contract and caches it until the schema settings change.
+
+```razor
+@using Dottor.AspNetCore.Components.WebMCP
+
+<WebMcpInputTool TInput="SearchRequest" TResult="Product[]" Name="search_products"
+                 Description="Searches products." Handler="SearchProducts"
+                 JsonContext="CatalogJsonContext.Default" />
+
+@code {
+    private static Product[] SearchProducts(SearchRequest request)
+        => [new Product(request.Query)];
+}
+```
+
+Declare the contract in a C# file in the same namespace as the component.
+
+```csharp
+using System.Text.Json.Serialization;
+
+public sealed record SearchRequest([property: JsonRequired] string Query);
+public sealed record Product(string Name);
+
+[JsonSerializable(typeof(SearchRequest))]
+[JsonSerializable(typeof(Product[]))]
+internal partial class CatalogJsonContext : JsonSerializerContext;
+```
+
+This tool takes `{"Query":"lamp"}`. JSON property names and member requirements come from the serialization contract. Add application validation inside the handler. See the [validation rules](supported-types.md#validation-by-registration-style).
+
+### Razor compiler limits
+
+A Razor compilation using generic and non-generic `WebMcpTool` components with a shared `Handler` failed with RZ10012. The distinct tags preserve the existing explicit component and its parameter names. A bare method group for a handler with an input failed with CS0411 because the Razor-generated C# call could not infer `TInput`. Supply `TInput` and `TResult` for `WebMcpInputTool`. An inputless synchronous method group can infer `TResult` for `WebMcpFunction`.
+
+## Attributed methods
+
+Use `<WebMcpTools Owner="this" />` in the same interactive component as the attributed methods. With SDK 11, the source generator implements the owner interface for methods in Razor `@code` and partial code-behind, including when targeting .NET 10. See [individual availability and generator diagnostics](source-generator.md#individual-availability).
+
+## Advanced Razor registration
+
+Use `WebMcpTool<TInput,TResult>` to provide an application-authored JSON Schema, explicit metadata and a cancellation-aware handler. The same component accepts an explicit `Completed` callback.
+
+```razor
+@using Dottor.AspNetCore.Components.WebMCP
+
+<WebMcpTool TInput="IncrementRequest" TResult="int" Name="increment_counter"
+            Description="Increments the counter."
+            InputSchema="@Schema" Handler="IncrementAsync"
+            InputType="CounterJsonContext.Default.IncrementRequest"
+            ResultType="CounterJsonContext.Default.Int32"
+            Enabled="true" Completed="OnCompleted" />
+
+<output>@count</output>
+
+@code {
+    private const string Schema = """
+        {"type":"object","properties":{"amount":{"type":"integer"}},"required":["amount"]}
+        """;
+    private int count;
+
+    private ValueTask<int> IncrementAsync(IncrementRequest input, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(count += input.Amount);
+    }
+
+    private void OnCompleted() { }
+}
+```
+
+```csharp
+using System.Text.Json.Serialization;
+
+public sealed record IncrementRequest([property: JsonRequired, JsonPropertyName("amount")] int Amount);
+
+[JsonSerializable(typeof(IncrementRequest))]
+[JsonSerializable(typeof(int))]
+internal partial class CounterJsonContext : JsonSerializerContext;
+```
+
+The [simplified counter](#razor-tools) uses a named scalar and binds the same operation without an input DTO, schema, JSON context or completion callback.
 
 ## Programmatic registration
 

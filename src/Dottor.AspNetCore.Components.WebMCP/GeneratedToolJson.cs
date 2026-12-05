@@ -20,6 +20,9 @@ public static class GeneratedToolJson
     /// <summary>Gets metadata for a supported scalar.</summary>
     public static JsonTypeInfo<T> Scalar<T>() => Metadata<T>(BuiltInJsonContext.Default);
 
+    internal static JsonTypeInfo<T> Resolve<T>(JsonTypeInfo<T>? metadata, JsonSerializerContext? context) =>
+        metadata ?? context?.GetTypeInfo(typeof(T)) as JsonTypeInfo<T> ?? Scalar<T>();
+
     /// <summary>Reads one argument using explicit metadata and nullability.</summary>
     public static T Read<T>(JsonElement input, JsonTypeInfo<T> metadata, bool acceptsNull)
     {

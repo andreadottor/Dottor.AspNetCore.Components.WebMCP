@@ -7,7 +7,38 @@
 
 <WebMcpTools Owner="this" />
 
+<WebMcpAction Name="reset" Description="Resets the displayed value." Handler="Reset" />
+<WebMcpAction Name="async_reset" Description="Resets asynchronously." Handler="ResetAsync" />
+<WebMcpAction Name="value_task_reset" Description="Resets using ValueTask." ValueTaskHandler="ResetValueAsync" />
+<WebMcpFunction Name="current" Description="Reads the displayed value." Handler="Read" />
+<WebMcpFunction TResult="int" Name="task_result" Description="Increments using Task." TaskHandler="NextAsync" />
+<WebMcpFunction TResult="int" Name="value_task_result" Description="Increments using ValueTask." ValueTaskHandler="NextValueAsync" />
+<WebMcpInputTool TInput="int" TResult="int" Name="add" Description="Adds an amount."
+                 ParameterName="amount" ParameterDescription="Amount to add." DefaultValue="2" Handler="Add" />
+<WebMcpInputTool TInput="int?" TResult="int?" Name="nullable" Description="Echoes a nullable integer."
+                 ParameterName="value" DefaultValue="@((int?)null)" Handler="EchoNullable" />
+<WebMcpInputTool TInput="Calculation" TResult="Calculation" Name="dto" Description="Echoes a calculation."
+                 Handler="EchoCalculation" JsonContext="ConsumerJsonContext.Default" />
+<WebMcpTool TInput="Calculation" TResult="Calculation" Name="advanced" Description="Uses explicit registration."
+            InputSchema="@AdvancedSchema" InputType="ConsumerJsonContext.Default.Calculation"
+            ResultType="ConsumerJsonContext.Default.Calculation" Handler="Advanced" Completed="OnCompleted" />
+<output>@displayed</output>
+
 @code {
+    private const string AdvancedSchema = """{"type":"object","title":"Custom inputs"}""";
+    private int displayed;
+    private void Reset() => displayed = 0;
+    private async Task ResetAsync() { await Task.Yield(); displayed = 10; }
+    private async ValueTask ResetValueAsync() { await Task.Yield(); displayed = 20; }
+    private int Read() => displayed;
+    private async Task<int> NextAsync() { await Task.Yield(); return ++displayed; }
+    private async ValueTask<int> NextValueAsync() { await Task.Yield(); return ++displayed; }
+    private int Add(int amount) => displayed += amount;
+    private static int? EchoNullable(int? value) => value;
+    private static Calculation EchoCalculation(Calculation value) => value;
+    private static ValueTask<Calculation> Advanced(Calculation value, CancellationToken token) => ValueTask.FromResult(value);
+    private void OnCompleted() => displayed = 30;
+
     internal static Counter? Instance { get; private set; }
 
     protected override void OnInitialized() => Instance = this;

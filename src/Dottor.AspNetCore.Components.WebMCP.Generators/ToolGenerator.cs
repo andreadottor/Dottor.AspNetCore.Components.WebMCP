@@ -73,11 +73,10 @@ public sealed class ToolGenerator : IIncrementalGenerator
             return null;
         }
 
-        if (!component.AllInterfaces.Any(type => type.ToDisplayString() == Runtime + "IWebMcpComponent") ||
-            !IsComponent(component))
+        if (!IsComponent(component))
         {
             Report(report, "006", "Component is not configured for WebMCP",
-                "Implement IWebMcpComponent on a Blazor component and mount WebMcpTools.", method);
+                "Declare the tool on a component derived from ComponentBase.", method);
             return null;
         }
 
@@ -107,6 +106,18 @@ public sealed class ToolGenerator : IIncrementalGenerator
         {
             Report(report, "004", "Missing tool description", "Describe the tool with DescriptionAttribute.", method, DiagnosticSeverity.Warning);
             description = name;
+        }
+
+        string? availability = null;
+        if (configuration.NamedArguments.FirstOrDefault(pair => pair.Key == "EnabledWhen").Value.Value is string memberName)
+        {
+            availability = AvailabilityExpression(component, memberName);
+            if (availability is null)
+            {
+                Report(report, "013", "Invalid tool availability member",
+                    "EnabledWhen must name a readable instance bool property or a parameterless instance bool method declared on the component.", method);
+                return null;
+            }
         }
 
         var context = Attribute(component, Runtime + "WebMcpJsonContextAttribute")?
@@ -188,7 +199,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         }
 
         return new Tool(method, name, description!, ObjectSchema(properties, required), arguments,
-            asynchronous, resultMetadata, Hint(configuration, "ReadOnlyHint"), Hint(configuration, "ConsequentialHint"));
+            asynchronous, resultMetadata, Hint(configuration, "ReadOnlyHint"), Hint(configuration, "ConsequentialHint"), availability);
     }
 
     private static void Write(SourceProductionContext output, INamedTypeSymbol component, Tool[] tools)
@@ -211,7 +222,12 @@ public sealed class ToolGenerator : IIncrementalGenerator
         source.AppendLine($"    global::System.Collections.Generic.IReadOnlyList<{Api}WebMcpToolBinding> {Api}IWebMcpComponent.GetWebMcpTools() =>");
         source.AppendLine("    [");
         for (var index = 0; index < tools.Length; index++)
-            source.AppendLine($"        new(__webMcpDescriptor{index}, __ExecuteWebMcp{index}),");
+        {
+            var initializer = tools[index].Availability is { } availability
+                ? $" {{ IsAvailable = () => {availability} }}"
+                : "";
+            source.AppendLine($"        new(__webMcpDescriptor{index}, __ExecuteWebMcp{index}){initializer},");
+        }
         source.AppendLine("    ];");
 
         for (var index = 0; index < tools.Length; index++)
@@ -506,6 +522,25 @@ public sealed class ToolGenerator : IIncrementalGenerator
         return result.Append('"').ToString();
     }
 
+    private static string? AvailabilityExpression(INamedTypeSymbol component, string memberName)
+    {
+        foreach (var member in component.GetMembers(memberName))
+        {
+            if (member.IsStatic || !member.CanBeReferencedByName)
+                continue;
+
+            if (member is IPropertySymbol { GetMethod: not null, IsIndexer: false } property &&
+                property.Type.SpecialType == SpecialType.System_Boolean)
+                return "this.@" + memberName;
+
+            if (member is IMethodSymbol { MethodKind: MethodKind.Ordinary, Arity: 0, Parameters.Length: 0 } method &&
+                method.ReturnType.SpecialType == SpecialType.System_Boolean)
+                return "this.@" + memberName + "()";
+        }
+
+        return null;
+    }
+
     private static bool IsComponent(INamedTypeSymbol component)
     {
         for (var current = component.BaseType; current is not null; current = current.BaseType)
@@ -580,6 +615,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
             return first.Name == second.Name && first.Description == second.Description && first.Schema == second.Schema &&
                 first.Asynchronous == second.Asynchronous && first.ResultMetadata == second.ResultMetadata &&
                 first.ReadOnly == second.ReadOnly && first.Consequential == second.Consequential &&
+                first.Availability == second.Availability &&
                 first.Arguments.SequenceEqual(second.Arguments);
         }
 
@@ -590,7 +626,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
     }
 
     private sealed class Tool(IMethodSymbol method, string name, string description, string schema, List<string> arguments,
-        bool asynchronous, string? resultMetadata, bool readOnly, bool consequential)
+        bool asynchronous, string? resultMetadata, bool readOnly, bool consequential, string? availability)
     {
         internal IMethodSymbol Method { get; } = method;
         internal string Name { get; } = name;
@@ -601,5 +637,6 @@ public sealed class ToolGenerator : IIncrementalGenerator
         internal string? ResultMetadata { get; } = resultMetadata;
         internal bool ReadOnly { get; } = readOnly;
         internal bool Consequential { get; } = consequential;
+        internal string? Availability { get; } = availability;
     }
 }

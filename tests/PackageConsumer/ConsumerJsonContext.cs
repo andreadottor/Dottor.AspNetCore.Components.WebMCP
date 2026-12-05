@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using Dottor.AspNetCore.Components.WebMCP;
 using Microsoft.AspNetCore.Components;
 
 namespace PackageConsumer;
@@ -10,10 +9,7 @@ internal sealed record Operands(
     int[] Values,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.Always)] string InternalNote = "Internal");
 
-public abstract class ToolComponent : ComponentBase, IWebMcpComponent
-{
-    IReadOnlyList<WebMcpToolBinding> IWebMcpComponent.GetWebMcpTools() => [];
-}
+public abstract class ToolComponent : ComponentBase;
 
 internal sealed record Calculation(
     [property: JsonPropertyName("operation")] Operation Operation,

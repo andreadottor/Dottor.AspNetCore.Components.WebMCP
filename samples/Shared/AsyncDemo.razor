@@ -1,5 +1,7 @@
-@implements IWebMcpComponent
 <WebMcpTools Owner="this" />
+<WebMcpFunction TResult="string" Name="refresh_catalog_quick"
+                Description="Refreshes the catalog and returns the status."
+                TaskHandler="QuickRefreshAsync" />
 
 <section class="panel">
     <h2>Async operation</h2>
@@ -9,6 +11,8 @@
 
 @code {
     private string status = "Ready to refresh.";
+
+    private Task<string> QuickRefreshAsync() => RefreshCatalog();
 
     [WebMcpToolAttribute("refresh_catalog")]
     [Description("Runs a simulated catalog refresh. Pass fail=true to exercise error handling.")]

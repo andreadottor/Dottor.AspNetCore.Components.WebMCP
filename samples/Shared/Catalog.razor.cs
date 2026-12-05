@@ -6,7 +6,6 @@ namespace WebMcp.Samples;
 [WebMcpJsonContext(typeof(SampleJsonContext))]
 public partial class Catalog
 {
-    private const string RemoveSchema = """{"type":"object","properties":{"ProductId":{"type":"integer"}},"required":["ProductId"]}""";
     private static readonly Product[] Products =
     [
         new(1, "Field notebook", "Stationery", 8.50m),
@@ -17,12 +16,15 @@ public partial class Catalog
     private Product[] visible = Products;
     private readonly Dictionary<int, int> cart = [];
 
-    [WebMcpToolAttribute]
-    [Description("Searches and updates the visible catalog using a query and optional category.")]
-    private Product[] SearchProducts(SearchRequest request, int limit = 10) =>
-        visible = Products.Where(product => product.Name.Contains(request.Query, StringComparison.OrdinalIgnoreCase) &&
+    private Product[] SearchProducts(SearchRequest request)
+    {
+        if (request.Query is null)
+            throw new WebMcpInputException();
+
+        return visible = Products.Where(product => product.Name.Contains(request.Query, StringComparison.OrdinalIgnoreCase) &&
             (request.Category is null || product.Category.Equals(request.Category, StringComparison.OrdinalIgnoreCase)))
-            .Take(Math.Clamp(limit, 0, Products.Length)).ToArray();
+            .Take(Math.Clamp(request.Limit, 0, Products.Length)).ToArray();
+    }
 
     [WebMcpToolAttribute]
     [Description("Filters the visible catalog by category.")]
@@ -60,11 +62,21 @@ public partial class Catalog
     private CartSummary Summary() =>
         new(cart.Values.Sum(), cart.Sum(item => GetProductDetails(item.Key)!.Price * item.Value));
 
-    private ValueTask<CartSummary> RemoveProduct(CartChange change, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        return ValueTask.FromResult(ChangeQuantity(change.ProductId, 0));
-    }
+    private bool CanCheckout => cart.Count > 0;
 
-    private void OnCartChanged() { }
+    [WebMcpTool(EnabledWhen = nameof(CanCheckout))]
+    [Description("Removes an item from the cart.")]
+    private CartSummary RemoveProduct(int productId) => ChangeQuantity(productId, 0);
+
+    [WebMcpTool(EnabledWhen = nameof(CanCheckout))]
+    [Description("Completes checkout in the sample and clears the cart.")]
+    private CartSummary Checkout()
+    {
+        if (!CanCheckout)
+            throw new WebMcpInputException();
+
+        var summary = Summary();
+        cart.Clear();
+        return summary;
+    }
 }
