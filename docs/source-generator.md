@@ -1,6 +1,6 @@
 # Source generator
 
-Add `[WebMcpToolAttribute]` to an instance method in a top-level, non-generic partial Blazor component. The component implements `IWebMcpComponent` and mounts `WebMcpTools`. The generator emits the interface implementation, static descriptors and direct calls with private access. Use `DescriptionAttribute` on methods, arguments and supported DTO properties. Implicit names use snake case.
+Add `[WebMcpTool]` (short for `[WebMcpToolAttribute]`) to an instance method in a top-level, non-generic partial Blazor component. The component implements `IWebMcpComponent` and mounts `WebMcpTools`. The generator emits the interface implementation, static descriptors and direct calls with private access. Use `DescriptionAttribute` on methods, arguments and supported DTO properties. Implicit names use snake case.
 
 ```mermaid
 flowchart LR

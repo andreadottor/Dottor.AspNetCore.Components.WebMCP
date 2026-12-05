@@ -136,7 +136,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
                 continue;
             }
 
-            var shape = Schema(parameter.Type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+            var shape = Schema(parameter.Type, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default), forInput: true);
             if (shape is null || parameter.IsOptional && !parameter.HasExplicitDefaultValue)
             {
                 Report(report, "002", "Unsupported parameter type", $"The argument '{parameter.Name}' needs a supported, non-recursive JSON shape.", parameter);
@@ -282,7 +282,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         return null;
     }
 
-    private static string? Schema(ITypeSymbol type, HashSet<ITypeSymbol> stack)
+    private static string? Schema(ITypeSymbol type, HashSet<ITypeSymbol> stack, bool forInput = false)
     {
         if (!stack.Add(type))
             return null;
@@ -290,7 +290,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         {
             if (type is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T)
             {
-                var underlying = Schema(nullable.TypeArguments[0], stack);
+                var underlying = Schema(nullable.TypeArguments[0], stack, forInput);
                 return underlying is null ? null : NullableSchema(underlying);
             }
 
@@ -316,12 +316,12 @@ public sealed class ToolGenerator : IIncrementalGenerator
 
                 // System.Text.Json uses base64 for byte arrays.
                 schema = array.ElementType.SpecialType == SpecialType.System_Byte
-                    ? "{\"type\":\"string\"}" : ArraySchema(Schema(array.ElementType, stack));
+                    ? "{\"type\":\"string\"}" : ArraySchema(Schema(array.ElementType, stack, forInput));
             }
             else if (schema is null && type is INamedTypeSymbol collection &&
                 collection.OriginalDefinition.ToDisplayString() is "System.Collections.Generic.List<T>" or "System.Collections.Generic.IReadOnlyList<T>")
             {
-                schema = ArraySchema(Schema(collection.TypeArguments[0], stack));
+                schema = ArraySchema(Schema(collection.TypeArguments[0], stack, forInput));
             }
             else if (schema is null && type is INamedTypeSymbol dto &&
                 type.TypeKind is TypeKind.Class or TypeKind.Struct && dto.Arity == 0 &&
@@ -332,18 +332,32 @@ public sealed class ToolGenerator : IIncrementalGenerator
                 var properties = new List<string>();
                 var required = new List<string>();
                 var names = new HashSet<string>(StringComparer.Ordinal);
+                var constructor = forInput ? InputConstructor(dto) : null;
+                if (forInput && constructor is null)
+                    return null;
+
+                var boundParameters = 0;
                 foreach (var member in dto.GetMembers().OrderBy(member => member.Name, StringComparer.Ordinal))
                 {
                     if (member.DeclaredAccessibility != Accessibility.Public || member.IsStatic ||
                         member is not IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public } property)
                         continue;
 
+                    var constructorBound = constructor?.Parameters.Any(parameter =>
+                        StringComparer.OrdinalIgnoreCase.Equals(parameter.Name, property.Name) &&
+                        SymbolEqualityComparer.Default.Equals(parameter.Type, property.Type)) == true;
+                    if (constructorBound)
+                        boundParameters++;
+
                     if (IsUnconditionallyIgnored(property))
                         continue;
+                    if (constructor is not null && !constructorBound &&
+                        property.SetMethod?.DeclaredAccessibility != Accessibility.Public)
+                        return null;
 
                     var name = Attribute(property, "System.Text.Json.Serialization.JsonPropertyNameAttribute")?
                         .ConstructorArguments[0].Value as string ?? property.Name;
-                    var shape = Schema(property.Type, stack);
+                    var shape = Schema(property.Type, stack, forInput);
                     if (shape is null || !names.Add(name) || HasUnsupportedJsonAttributes(property))
                         return null;
 
@@ -353,6 +367,8 @@ public sealed class ToolGenerator : IIncrementalGenerator
                         required.Add(Quote(name));
                 }
 
+                if (constructor is not null && boundParameters != constructor.Parameters.Length)
+                    return null;
                 schema = properties.Count == 0 ? null : ObjectSchema(properties, required);
             }
 
@@ -362,6 +378,19 @@ public sealed class ToolGenerator : IIncrementalGenerator
         {
             stack.Remove(type);
         }
+    }
+
+    private static IMethodSymbol? InputConstructor(INamedTypeSymbol type)
+    {
+        var annotated = type.InstanceConstructors.Where(constructor =>
+            Attribute(constructor, "System.Text.Json.Serialization.JsonConstructorAttribute") is not null).ToArray();
+        if (annotated.Length != 0)
+            return annotated.Length == 1 ? annotated[0] : null;
+
+        var visible = type.InstanceConstructors.Where(constructor =>
+            constructor.DeclaredAccessibility == Accessibility.Public).ToArray();
+        return visible.FirstOrDefault(constructor => constructor.Parameters.IsEmpty) ??
+            (visible.Length == 1 ? visible[0] : null);
     }
 
     private static bool IsPlatformType(INamedTypeSymbol type)
@@ -391,17 +420,32 @@ public sealed class ToolGenerator : IIncrementalGenerator
 
     private static string? Scalar(ITypeSymbol type)
     {
+        var integer = type.SpecialType switch
+        {
+            SpecialType.System_Byte => IntegerSchema(byte.MinValue, byte.MaxValue),
+            SpecialType.System_SByte => IntegerSchema(sbyte.MinValue, sbyte.MaxValue),
+            SpecialType.System_Int16 => IntegerSchema(short.MinValue, short.MaxValue),
+            SpecialType.System_UInt16 => IntegerSchema(ushort.MinValue, ushort.MaxValue),
+            SpecialType.System_Int32 => IntegerSchema(int.MinValue, int.MaxValue),
+            SpecialType.System_UInt32 => IntegerSchema(uint.MinValue, uint.MaxValue),
+            SpecialType.System_Int64 => IntegerSchema(long.MinValue, long.MaxValue),
+            SpecialType.System_UInt64 => IntegerSchema(ulong.MinValue, ulong.MaxValue),
+            _ => null
+        };
+        if (integer is not null)
+            return integer;
+
         var kind = type.SpecialType switch
         {
-            SpecialType.System_String => "string",
-            SpecialType.System_Boolean => "boolean",
-            SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or
-                SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 => "integer",
-            SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal => "number",
+            SpecialType.System_String => "{\"type\":\"string\"}",
+            SpecialType.System_Boolean => "{\"type\":\"boolean\"}",
+            SpecialType.System_Single => "{\"type\":\"number\",\"format\":\"float\"}",
+            SpecialType.System_Double => "{\"type\":\"number\",\"format\":\"double\"}",
+            SpecialType.System_Decimal => "{\"type\":\"number\",\"format\":\"decimal\"}",
             _ => null
         };
         if (kind is not null)
-            return "{\"type\":" + Quote(kind) + "}";
+            return kind;
 
         var format = type.ToDisplayString() switch
         {
@@ -413,6 +457,9 @@ public sealed class ToolGenerator : IIncrementalGenerator
         };
         return format is null ? null : "{\"type\":\"string\",\"format\":" + Quote(format) + "}";
     }
+
+    private static string IntegerSchema(decimal minimum, decimal maximum) =>
+        "{\"type\":\"integer\",\"minimum\":" + Constant(minimum) + ",\"maximum\":" + Constant(maximum) + "}";
 
     private static string ObjectSchema(IEnumerable<string> properties, IEnumerable<string> required) =>
         "{\"type\":\"object\",\"properties\":{" + string.Join(",", properties) +

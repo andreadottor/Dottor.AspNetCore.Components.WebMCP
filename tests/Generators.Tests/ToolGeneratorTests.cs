@@ -41,6 +41,10 @@ public sealed class ToolGeneratorTests
             [WebMcpToolAttribute("current_text", ReadOnlyHint = true)]
             [Description("Echoes optional text")]
             public string? GetText(string? text) => text;
+
+            [WebMcpTool]
+            [Description("Checks a finite floating point value")]
+            private bool IsPositive(float value) => value > 0;
         }
         """;
 
@@ -69,10 +73,17 @@ public sealed class ToolGeneratorTests
             using var schema = JsonDocument.Parse(add.Descriptor.InputSchema);
             Assert.Equal(3, schema.RootElement.GetProperty("properties").GetProperty("amount").GetProperty("default").GetInt32());
             Assert.Equal("required", Assert.Single(schema.RootElement.GetProperty("required").EnumerateArray()).GetString());
+            var required = schema.RootElement.GetProperty("properties").GetProperty("required");
+            Assert.Equal(int.MinValue, required.GetProperty("minimum").GetInt32());
+            Assert.Equal(int.MaxValue, required.GetProperty("maximum").GetInt32());
             var value = await add.Handler(GeneratedToolJson.ParseSchema("""{"required":10,"extra":2}"""), default);
             Assert.Equal(15, value.GetInt32());
             await Assert.ThrowsAsync<WebMcpInputException>(() => add.Handler(GeneratedToolJson.ParseSchema("{}"), default).AsTask());
             await Assert.ThrowsAsync<WebMcpInputException>(() => add.Handler(GeneratedToolJson.ParseSchema("""{"required":"10"}"""), default).AsTask());
+            foreach (var invalid in new[] { """{"required":1,"required":2}""", """{"required":null}""",
+                """{"required":2147483648}""", """{"required":1.0}""", """{"required":1e0}""" })
+                await Assert.ThrowsAsync<WebMcpInputException>(() =>
+                    add.Handler(GeneratedToolJson.ParseSchema(invalid), default).AsTask());
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
                 add.Handler(GeneratedToolJson.ParseSchema("""{"required":10}"""), new CancellationToken(true)).AsTask());
 
@@ -80,6 +91,11 @@ public sealed class ToolGeneratorTests
             Assert.True(text.Descriptor.ReadOnlyHint);
             Assert.Equal(JsonValueKind.Null, (await text.Handler(GeneratedToolJson.ParseSchema("""{"text":null}"""), default)).ValueKind);
             Assert.Equal("hello", (await text.Handler(GeneratedToolJson.ParseSchema("""{"text":"hello"}"""), default)).GetString());
+
+            var finite = Assert.Single(bindings, binding => binding.Descriptor.Name == "is_positive");
+            Assert.True((await finite.Handler(GeneratedToolJson.ParseSchema("""{"value":3.4e38}"""), default)).GetBoolean());
+            await Assert.ThrowsAsync<WebMcpInputException>(() =>
+                finite.Handler(GeneratedToolJson.ParseSchema("""{"value":3.5e38}"""), default).AsTask());
         }
         finally
         {
@@ -98,6 +114,18 @@ public sealed class ToolGeneratorTests
             rerun.GetRunResult().GeneratedTrees.Select(tree => tree.GetText().ToString()));
         Assert.All(rerun.GetRunResult().Results.Single().TrackedSteps["WebMcpAttributedMethods"]
             .SelectMany(step => step.Outputs), output => Assert.True(output.Reason is IncrementalStepRunReason.Cached or IncrementalStepRunReason.Unchanged, output.Reason.ToString()));
+    }
+
+    [Theory]
+    [InlineData("public int Value { get; }")]
+    [InlineData("public int Value { get; private set; }")]
+    public void ReportsInputPropertiesThatTheSerializerCannotPopulate(string property)
+    {
+        var source = Source.Replace("int required", "Request required", StringComparison.Ordinal) +
+            $"\npublic sealed class Request {{ {property} }}";
+        var result = CreateDriver().RunGenerators(Compilation(source)).GetRunResult();
+        var diagnostic = Assert.Single(result.Diagnostics, diagnostic => diagnostic.Id == "WMCP002");
+        Assert.Contains("'required'", diagnostic.GetMessage(), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -127,7 +155,7 @@ public sealed class ToolGeneratorTests
             Source.Replace(original, replacement, StringComparison.Ordinal))).GetRunResult();
 
         var matches = result.Diagnostics.Where(diagnostic => diagnostic.Id == diagnosticId).ToArray();
-        Assert.Equal(diagnosticId is "WMCP006" or "WMCP010" ? 2 : 1, matches.Length);
+        Assert.Equal(diagnosticId is "WMCP006" or "WMCP010" ? 3 : 1, matches.Length);
         Assert.All(matches, diagnostic =>
         {
             Assert.True(diagnostic.Location.IsInSource);

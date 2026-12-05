@@ -427,3 +427,7 @@ FodyWeavers.xsd
 
 # Local verification artifacts
 /artifacts/
+
+# DocFX generated output
+/docs/api/
+/docs/_site/

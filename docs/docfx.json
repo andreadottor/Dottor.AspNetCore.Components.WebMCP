@@ -1,0 +1,36 @@
+{
+  "metadata": [
+    {
+      "src": [
+        {
+          "src": "../src/Dottor.AspNetCore.Components.WebMCP",
+          "files": ["bin/Release/net11.0/Dottor.AspNetCore.Components.WebMCP.dll"]
+        }
+      ],
+      "dest": "api"
+    }
+  ],
+  "build": {
+    "content": [
+      {
+        "files": [
+          "index.md",
+          "toc.yml",
+          "getting-started.md",
+          "source-generator.md",
+          "supported-types.md",
+          "browser-compatibility.md",
+          "security.md",
+          "limitations.md",
+          "api/**.yml"
+        ]
+      }
+    ],
+    "dest": "_site",
+    "template": ["default", "modern"],
+    "globalMetadata": {
+      "_appTitle": "Dottor.AspNetCore.Components.WebMCP",
+      "_enableSearch": true
+    }
+  }
+}

@@ -1,50 +1,43 @@
 # Preview verification
 
-## Implementation
+## CI failure and correction
 
-Version 0.1.0-preview.1 packages the Razor class library, JavaScript adapter and netstandard2.0 Roslyn generator together. The library targets .NET 10 and .NET 11. The source generator locates explicitly attributed methods, reports WMCP diagnostics, emits input schemas and generates direct calls on partial Blazor components. Its generated invokers run through the Blazor dispatcher and use explicit System.Text.Json metadata.
+All five GitHub Actions runs before this review failed during Chromium installation on both framework jobs. Restore, build and the unit/generator test step completed. The runner image reported Ubuntu 26.04.1 and the Playwright installer rejected `ubuntu26.04-x64`. Browser tests and NuGet verification were skipped. See [the latest push run](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/runs/47576970709) and [the latest pull request run](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/runs/47576881375).
 
-Public entry points include `AddWebMcp()`, `IWebMcpRegistry`, `WebMcpToolDescriptor`, `WebMcpHandler`, `[WebMcpToolAttribute]`, `[WebMcpJsonContext]`, `IWebMcpComponent`, `WebMcpTools`, `WebMcpTool<TInput,TResult>` and `WebMcpSupported`. Register explicitly and retain the returned async lease for programmatic ownership. The component integrations own their own leases. See the [API examples](getting-started.md), [architecture](architecture.md) and [architectural decisions](adr/).
+On Ubuntu 24.04, [the first PR run](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/runs/47579912829) installed Chromium, but its executable could not start with the sandbox enabled. The browser jobs use Chrome Stable at the system path covered by [Ubuntu’s AppArmor profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). The CI, browser publish, documentation and NuGet release workflows passed actionlint. Both CI test loops were exercised under GitHub Actions' explicit `bash --noprofile --norc -eo pipefail` shell with the first test command forced to return 37. Each loop exited with 37 before reaching a second iteration. The documentation workflow passed in the first PR run.
 
-The shared samples exercise a counter, product catalog, cart, asynchronous work, dynamic component mounting and a local development playground. Run each host with `dotnet run --project samples/InteractiveServer`, `dotnet run --project samples/InteractiveWebAssembly` or `dotnet run --project samples/InteractiveAuto`.
+## Local verification
 
-## Verification environment and scope
-
-- Ubuntu 26.04, .NET SDK 11.0.100, .NET runtimes 10.0.15 and 11.0.0.
-- Chrome for Testing 159.0.8154.6, Chromium sandbox enabled. Browser tests exercise real Blazor interop through a controlled simulated API, without the API, and through the native document API.
-- The package archive was inspected for both target frameworks, XML docs, analyzer DLL, JS asset, package dependencies and symbol PDBs. An independent Razor consumer restored from the local feed and executed generated private methods with reflection-based JSON serialization disabled on both targets.
-- Build, TRX, Cobertura and mobile screenshots are under `artifacts/verification`. The package and symbols are in `artifacts/packages`.
-
-| Requirement | Evidence |
-| --- | --- |
-| Unsupported browser, local invocation and repeated lease disposal | `UnsupportedBrowserStillExecutesLocalToolsAndDisposalRevokesThem` |
-| Duplicate registration, concurrency and scope isolation | `ConcurrentDuplicateRegistrationHasOneOwnerPerScope` |
-| Removal cancels active local work | `RemovingToolCancelsInFlightLocalInvocation` |
-| Sanitized invalid input and application errors | `InvalidInputAndApplicationErrorAreSanitized` |
-| Private and public binding, async result, optional/default and nullable arguments, cancellation | `GeneratedPartialCompilesAndExecutesPrivateAsyncAndPublicNullableBindings` |
-| Deterministic outputs after unrelated changes | `RepeatedRunCachesAttributedSyntaxAndProducesIdenticalSources` |
-| Duplicate declarations, missing metadata and unsupported signatures | `ReportsBothDuplicateDeclarationsAndMissingMetadata`, `ReportsUnsupportedSignaturesAtTheirSourceLocation` |
-| Razor and code-behind, composite inputs, renamed DTO members, enum and array binding | `tests/verify-package.sh` and `BrowserInteropUpdatesUiValidatesArgumentsAndRevokesToolsOnNavigation` |
-| Conditional membership, navigation, cancellation and renderer updates | `BrowserInteropUpdatesUiValidatesArgumentsAndRevokesToolsOnNavigation` |
-| Missing browser API, local playground and mobile layout | `UnsupportedBrowserKeepsTheLocalPlaygroundAndMobileLayoutWorking` |
-| Native tool registration and execution | `DocumentModelContextExecutesTheRegisteredNativeTool` |
-
-## Results
+The Release build used SDK 11.0.100 with .NET 10.0.15 and 11.0.0 runtimes on Ubuntu 26.04. The browser runs used Chrome for Testing 159.0.8154.6 with Chromium sandboxing enabled.
 
 | Check | Result |
 | --- | --- |
-| Release solution build with SDK 11 | Passed with zero warnings and errors. Sample builds also passed when targeting net10.0. |
-| Runtime and generator tests | 4 runtime and 11 generator tests passed on each framework. Cobertura reports were generated. |
-| Browser suites by render mode | 3 tests per host on both target frameworks. In total, 12 simulated or unsupported-browser cases and 6 native API cases passed. |
-| Trimmed WebAssembly publish | Successful with no trimming warnings. All 3 browser tests passed against the published app. |
-| WebAssembly AOT publish | Successfully compiled and linked using wasm-tools in a temporary SDK installation. All 3 browser tests passed against the AOT output. No IL2026 or IL3050 warnings were reported by these publishes. |
-| NuGet package | Local archive verified and installed in a fresh consumer. The final package is 87,897 bytes and the symbol package is 90,785 bytes. |
-| BenchmarkDotNet | Both invocation measurements completed. All 13 benchmark scenarios also completed in a Dry job. |
+| Release solution build | Both sample targets built with zero warnings and errors. |
+| Runtime and generator suites | 18 runtime tests and 13 generator tests passed per framework, with zero failures or skips. TRX and Cobertura files were generated. |
+| Browser matrix | Interactive Server, WebAssembly and Auto on both targets. Twelve simulated or unsupported-browser cases and six native WebMCP cases passed. |
+| WebAssembly trimming and AOT | Both .NET 11 publishes succeeded. The AOT build compiled 41 assemblies. The linker reported no trim or AOT warnings, and all three browser cases passed against each published app. |
+| Package and symbols | Inspected the local `.nupkg` and `.snupkg` for both TFMs, XML documentation, analyzer, JavaScript static asset, dependencies and symbols. A fresh Razor consumer restored the package from the local feed and executed generated tools on both targets with reflection-based JSON serialization disabled. |
+| Documentation | DocFX metadata and site build passed with warnings treated as errors. The modern site includes the Razor components and their XML comments. |
 
-The browser automation exercises the native WebMCP API from the document. An external AI agent and server Native AOT were outside the verification scope.
+Local logs and package files are in `artifacts/preview-recheck`. Run the following Release checks for each target, with `framework` set to `net10.0` or `net11.0`. Set `WEBMCP_TEST_URL`, `WEBMCP_CHROMIUM` and `WEBMCP_NATIVE=1` for the browser suite. Use `WEBMCP_TEST_SERVER=1` for the Server and fresh Auto hosts to exercise reconnection and the SignalR budget.
 
-## Release and limits
+```bash
+dotnet build -c Release -p:SampleFramework="$framework"
+dotnet test tests/Runtime.Tests -c Release -f "$framework" --no-build --collect 'XPlat Code Coverage'
+dotnet test tests/Generators.Tests -c Release -f "$framework" --no-build --collect 'XPlat Code Coverage'
+xvfb-run -a dotnet test tests/Integration.Tests -c Release -f "$framework" --no-build
+dotnet pack src/Dottor.AspNetCore.Components.WebMCP -c Release --no-build -o artifacts/packages
+tests/verify-package.sh artifacts/packages
+```
 
-The [release instructions](getting-started.md#release-the-preview) describe the GitHub prerelease and NuGet Trusted Publishing configuration. CI, release and optional native/AOT workflows were checked with actionlint locally. They have not run remotely. The NuGet package was generated locally.
+## Regression coverage and limits
 
-The [preview limits](limitations.md) cover declarative HTML/EditForm, recursive and unsupported JSON shapes, inheritance, reconnect edge cases and the scope of AOT support. The [benchmarks](benchmarks.md) report measured workloads and their limits.
+- Runtime tests exercise overlapping registrations across DI scopes, immediate cancellation, disposal while browser cleanup is blocked, disposal of active and retired registrations, cleanup after disconnection and repeated registration/removal. A retired registration retains its browser reference only while an admitted invocation can still use it. Explicit disposal releases the reference even if the handler ignores cancellation.
+- Browser tests keep two isolated contexts with different state and close the WebSocket to verify reconnection to a retained circuit in Server and Auto. A permanent disconnect may leave a stale browser entry until reload. An abort sent during a disconnect may fail to reach the running handler.
+- Boundary cases cover exactly 32 KiB of input and 256 KiB of output in UTF-8, an over-limit value, an escaped payload that fits the default SignalR budget, and one that exceeds it. See [transport limits](getting-started.md#input-and-output-limits).
+- Generated bindings test missing, null, duplicate and out-of-range values. The package consumer checks nested DTO and array validation, numeric enums and short-form `[WebMcpTool]` attributes in Razor. See [validation by registration style](supported-types.md#validation-by-registration-style).
+- The [WebMCP draft](https://webmachinelearning.github.io/webmcp/) defines document registration, removal by registration signal, and cancellation by a separate execution signal. Chromium's native tests cover discovery, a read-only annotation, execution, the result, cancellation that reaches the .NET handler, removal and rejection of an old tool handle. Simulated tests also cover cancellation immediately after dispatch. No external AI agent was used, and server Native AOT is outside the preview scope.
+
+The preview retains fixed limits and the existing public registration APIs. For parameterless or scalar tools, the generated method API handles schema and metadata. For individual availability, use separately owned generated tool groups or programmatic leases.
+
+GitHub Pages is opt-in through the Documentation workflow on `main`. No package, GitHub release or Pages deployment was published during this review.

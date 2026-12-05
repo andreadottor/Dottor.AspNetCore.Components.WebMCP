@@ -5,14 +5,14 @@
 WebMCP integration for Blazor, enabling AI agents to interact with web applications through strongly typed, source-generated tools. Designed for performance, trimming, and AOT compatibility.
 
 [![CI](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/workflows/ci.yml/badge.svg)](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/workflows/ci.yml)
-[![Package target](https://img.shields.io/badge/package-NuGet-004880)](docs/getting-started.md)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Package target](https://img.shields.io/badge/package-NuGet-004880)](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/LICENSE)
 
 ## Overview
 
 WebMCP lets the active browser document expose named tools with JSON input schemas to agents. Blazor tools can read or mutate the same component state the user sees. A source generator emits descriptors, schemas and direct invokers at build time. Registration follows interactive rendering and component disposal. The library uses the page's browser API through a static JavaScript module. It needs no MCP server, tool endpoints or MCP transport.
 
-**Experimental browser API.** The library targets the 4 December 2026 WebMCP draft. API availability alone does not establish that an agent is connected. See [browser compatibility](docs/browser-compatibility.md).
+**Experimental browser API.** The library targets the 4 December 2026 WebMCP draft. API availability alone does not establish that an agent is connected. See [browser compatibility](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/browser-compatibility.md).
 
 ## Installation
 
@@ -41,7 +41,7 @@ Add `builder.Services.AddWebMcp();` to your app. Interactive WebAssembly and Aut
 @code {
     private int count;
 
-    [WebMcpToolAttribute("increment_counter")]
+    [WebMcpTool("increment_counter")]
     [Description("Increments the current counter.")]
     private int Increment([Description("Amount to add")] int amount = 1)
         => count = checked(count + amount);
@@ -52,19 +52,21 @@ The generated binding dispatches to the renderer and requests a fresh render aft
 
 | Approach | Use |
 | --- | --- |
-| [Attributed methods](docs/source-generator.md) | Generate names, JSON schemas and bindings for methods in Razor or partial code-behind |
-| [Razor component](docs/getting-started.md#razor-tool) | Declare an explicit typed delegate and toggle availability with `Enabled` |
-| [Programmatic registration](docs/getting-started.md#programmatic-registration) | Register a JSON or typed handler and own the returned asynchronous lease |
+| [Attributed methods](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/source-generator.md) | Generate names, JSON schemas and bindings for methods in Razor or partial code-behind |
+| [Razor component](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#razor-tool) | Declare an explicit typed delegate and toggle availability with `Enabled` |
+| [Programmatic registration](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#programmatic-registration) | Register a JSON or typed handler and own the returned asynchronous lease |
 
 ## Compatibility and tooling
 
 - .NET 10 and .NET 11 runtime targets. The repository builds with SDK 11.
 - Interactive Server, Interactive WebAssembly and Interactive Auto. Static prerendering renders the page without touching JavaScript.
-- [Supported parameter and return types](docs/supported-types.md) include scalar values, nullable inputs, supported collections and DTOs with explicit System.Text.Json metadata.
-- [Architecture and lifecycle](docs/architecture.md) describe scope ownership, dispatcher behavior and the browser boundary.
-- [Security](docs/security.md) explains input validation, public errors and application authorization.
-- [Benchmarks](docs/benchmarks.md) cover local C# operations and registry scope costs.
-- [Known limitations](docs/limitations.md) records current restrictions and verification boundaries.
+- [Supported parameter and return types](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/supported-types.md) include scalar values, nullable inputs, supported collections and DTOs with explicit System.Text.Json metadata.
+- [Architecture and lifecycle](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/architecture.md) describe scope ownership, dispatcher behavior and the browser boundary.
+- [Security](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/security.md) explains input validation, public errors and application authorization.
+- [Benchmarks](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/benchmarks.md) cover local C# operations and registry scope costs.
+- [Input and output limits](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#input-and-output-limits) cover the SignalR message budget and WebAssembly interop.
+- [Verification](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/verification.md) records the package, browser and release checks.
+- [Known limitations](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/limitations.md) records current restrictions and verification boundaries.
 
 ## Samples
 
@@ -82,4 +84,4 @@ Use the Workspace and Lifecycle pages to try counter, catalog, shopping cart and
 
 Track revisions to the browser API, expand verified serialization shapes and evaluate declarative form support as the HTML contract matures.
 
-See [Contributing](CONTRIBUTING.md) and [MIT license](LICENSE).
+See [Contributing](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/CONTRIBUTING.md) and [MIT license](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/LICENSE).

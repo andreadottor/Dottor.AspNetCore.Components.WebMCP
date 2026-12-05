@@ -6,7 +6,7 @@ The browser must expose the registration API in the page's secure context. Chrom
 
 The declarative browser API exposes HTML forms using attributes such as `toolname` and `tooldescription`. There is no EditForm integration in this preview. Form submit handling and declarative completion are evolving independently of the imperative API. See [Chrome declarative forms](https://developer.chrome.com/docs/ai/webmcp/declarative-api).
 
-The [test suite](../tests/Integration.Tests) distinguishes browser simulations from native execution. The simulation exercises the real adapter with a controlled registration API. The native test requires a modern Chromium executable and a running local sample.
+The [test suite](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/tree/main/tests/Integration.Tests) distinguishes browser simulations from native execution. The simulation exercises the real adapter with a controlled registration API. The native test requires a modern Chromium executable and a running local sample.
 
 ```bash
 WEBMCP_TEST_URL=http://127.0.0.1:5080 WEBMCP_CHROMIUM=/path/to/chrome WEBMCP_NATIVE=1 \

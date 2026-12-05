@@ -1,13 +1,25 @@
-name: WebMCP native and WebAssembly AOT
+name: WebMCP native, trimming and WebAssembly AOT
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   preview:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - publish: trimmed
+            aot: "false"
+          - publish: aot
+            aot: "true"
     env:
       WEBMCP_TEST_URL: http://127.0.0.1:5080
       WEBMCP_NATIVE: "1"
@@ -19,14 +31,17 @@ jobs:
             10.0.x
             11.0.x
       - run: dotnet workload install wasm-tools
-      - run: dotnet publish samples/InteractiveWebAssembly -c Release -p:RunAOTCompilation=true -o artifacts/aot
+      - name: Publish WebAssembly
+        env:
+          RUN_AOT: "${{ matrix.aot }}"
+        run: dotnet publish samples/InteractiveWebAssembly -c Release -p:RunAOTCompilation="$RUN_AOT" -o artifacts/published
       - run: dotnet build tests/Integration.Tests -c Release -f net11.0
       - run: pwsh tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chrome
-      - name: Run Chromium against the published AOT application
+      - name: Run Chromium against the published application
         env:
           WEBMCP_CHROMIUM: /opt/google/chrome/chrome
         run: |
-          dotnet artifacts/aot/InteractiveWebAssembly.dll --contentRoot "$PWD/artifacts/aot" --urls "$WEBMCP_TEST_URL" &
+          dotnet artifacts/published/InteractiveWebAssembly.dll --contentRoot "$PWD/artifacts/published" --urls "$WEBMCP_TEST_URL" &
           sample=$!
           trap 'kill "$sample" 2>/dev/null || true' EXIT
           curl --fail --retry 30 --retry-connrefused --retry-delay 1 --silent "$WEBMCP_TEST_URL" > /dev/null
@@ -35,5 +50,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-and-aot-traces
+          name: "browser-${{ matrix.publish }}"
           path: artifacts/native/
