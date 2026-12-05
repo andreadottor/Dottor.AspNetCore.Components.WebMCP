@@ -107,6 +107,25 @@ public sealed class BrowserTests
             """);
         Assert.Equal("Invalid tool arguments.", invalid);
 
+        var canceled = await page.GetByText("Ready to refresh.", new() { Exact = true })
+            .EvaluateAsync<string>("""
+                async status => {
+                    const abort = new AbortController();
+                    const observer = new MutationObserver(() => {
+                        if (status.textContent === 'Refreshing…') abort.abort();
+                    });
+                    observer.observe(status, { childList: true, characterData: true, subtree: true });
+                    try {
+                        return await demoTools.get('refresh_catalog').execute({}, { signal: abort.signal })
+                            .catch(error => error.name);
+                    } finally {
+                        observer.disconnect();
+                    }
+                }
+                """).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("AbortError", canceled);
+        await Assertions.Expect(page.GetByText("Refresh canceled.", new() { Exact = true })).ToBeVisibleAsync();
+
         var immediatelyCanceled = await page.EvaluateAsync<string>("""
             () => {
                 const abort = new AbortController();
@@ -116,18 +135,6 @@ public sealed class BrowserTests
             }
             """);
         Assert.Equal("AbortError", immediatelyCanceled);
-
-        await page.EvaluateAsync("""
-            () => {
-                window.demoAbort = new AbortController();
-                window.demoRun = demoTools.get('refresh_catalog').execute({}, { signal: demoAbort.signal })
-                    .catch(error => error.name);
-            }
-            """);
-        await Assertions.Expect(page.GetByText("Refreshing…", new() { Exact = true })).ToBeVisibleAsync();
-        var canceled = await page.EvaluateAsync<string>("() => { demoAbort.abort(); return demoRun; }");
-        Assert.Equal("AbortError", canceled);
-        await Assertions.Expect(page.GetByText("Refresh canceled.", new() { Exact = true })).ToBeVisibleAsync();
 
         if (server)
         {
