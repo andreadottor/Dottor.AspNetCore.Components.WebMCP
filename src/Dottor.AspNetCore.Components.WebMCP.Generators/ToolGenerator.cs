@@ -165,7 +165,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
                 required.Add(Quote(parameter.Name));
 
             arguments.Add($"input.TryGetProperty({Literal(parameter.Name)}, out var argument{parameter.Ordinal}) ? " +
-                $"{Api}GeneratedToolJson.Read(argument{parameter.Ordinal}, {metadata}, {Boolean(AcceptsNull(parameter.Type))}) : {missing}");
+                $"{Api}GeneratedToolJson.Read(argument{parameter.Ordinal}, {metadata}, {Boolean(AcceptsNull(parameter.Type) || IsJsonElement(parameter.Type))}) : {missing}");
         }
 
         var returns = method.ReturnType;
@@ -207,7 +207,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         if (!component.ContainingNamespace.IsGlobalNamespace)
             source.Append("namespace ").Append(component.ContainingNamespace.ToDisplayString()).Append(";\n\n");
 
-        source.Append("partial class @").Append(component.Name).Append("\n{\n");
+        source.Append("partial class @").Append(component.Name).Append(" : ").Append(Api).Append("IWebMcpComponent\n{\n");
         source.AppendLine($"    global::System.Collections.Generic.IReadOnlyList<{Api}WebMcpToolBinding> {Api}IWebMcpComponent.GetWebMcpTools() =>");
         source.AppendLine("    [");
         for (var index = 0; index < tools.Length; index++)
@@ -259,7 +259,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         var typeName = TypeName(type);
         if (Scalar(type) is not null ||
             (type is INamedTypeSymbol nullable && nullable.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T && Scalar(nullable.TypeArguments[0]) is not null) ||
-            type.ToDisplayString() == "System.Text.Json.JsonElement")
+            IsJsonElement(type))
             return $"{Api}GeneratedToolJson.Scalar<{typeName}>()";
 
         if (context is not null && context.GetAttributes().Any(attribute =>
@@ -295,7 +295,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
             }
 
             string? schema = Scalar(type);
-            if (schema is null && type.ToDisplayString() == "System.Text.Json.JsonElement")
+            if (schema is null && IsJsonElement(type))
                 return "{}";
 
             if (schema is null && type is INamedTypeSymbol enumeration && type.TypeKind == TypeKind.Enum)
@@ -338,8 +338,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
                         member is not IPropertySymbol { IsIndexer: false, GetMethod.DeclaredAccessibility: Accessibility.Public } property)
                         continue;
 
-                    var ignore = Attribute(property, "System.Text.Json.Serialization.JsonIgnoreAttribute");
-                    if (ignore is not null && ignore.NamedArguments.Length == 0)
+                    if (IsUnconditionallyIgnored(property))
                         continue;
 
                     var name = Attribute(property, "System.Text.Json.Serialization.JsonPropertyNameAttribute")?
@@ -370,6 +369,20 @@ public sealed class ToolGenerator : IIncrementalGenerator
         var name = type.ContainingAssembly.Identity.Name;
         return name is "System" or "mscorlib" or "netstandard" ||
             name.StartsWith("System.", StringComparison.Ordinal);
+    }
+
+    private static bool IsUnconditionallyIgnored(IPropertySymbol property)
+    {
+        var ignore = Attribute(property, "System.Text.Json.Serialization.JsonIgnoreAttribute");
+        if (ignore is null)
+            return false;
+        if (ignore.NamedArguments.Length == 0)
+            return true;
+
+        var condition = ignore.NamedArguments.FirstOrDefault(argument => argument.Key == "Condition").Value;
+        return condition.Type is INamedTypeSymbol enumType &&
+            enumType.GetMembers("Always").OfType<IFieldSymbol>()
+                .Any(member => member.HasConstantValue && Equals(member.ConstantValue, condition.Value));
     }
 
     private static bool HasUnsupportedJsonAttributes(ISymbol symbol) => symbol.GetAttributes().Any(attribute =>
@@ -473,6 +486,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '-' or '.';
     private static bool Hint(AttributeData attribute, string key) =>
         attribute.NamedArguments.Any(pair => pair.Key == key && pair.Value.Value is true);
+    private static bool IsJsonElement(ITypeSymbol type) => type.ToDisplayString() == "System.Text.Json.JsonElement";
     private static bool AcceptsNull(ITypeSymbol type) => type.NullableAnnotation == NullableAnnotation.Annotated ||
         type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
     private static string TypeName(ITypeSymbol type) => type.ToDisplayString(Qualified);

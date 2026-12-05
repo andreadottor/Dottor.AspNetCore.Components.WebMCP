@@ -26,7 +26,10 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            return await (await GetModuleAsync()).InvokeAsync<bool>("isSupported", cancellationToken);
+            var adapter = await GetModuleAsync(cancellationToken);
+            return cancellationToken.CanBeCanceled
+                ? await adapter.InvokeAsync<bool>("isSupported", cancellationToken)
+                : await adapter.InvokeAsync<bool>("isSupported");
         }
         catch (JSDisconnectedException)
         {
@@ -57,13 +60,17 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             if (tools.ContainsKey(descriptor.Name))
                 throw new InvalidOperationException($"A tool named '{descriptor.Name}' is already registered.");
 
+            var adapter = await GetModuleAsync(cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
             var registration = new Registration(this, descriptor, handler);
             try
             {
-                var adapter = await GetModuleAsync();
-                cancellationToken.ThrowIfCancellationRequested();
-                await adapter.InvokeVoidAsync("register", registration.Id, descriptor.Name, descriptor.Description,
-                    descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference);
+                object?[] arguments = [registration.Id, descriptor.Name, descriptor.Description,
+                    descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference];
+                if (cancellationToken.CanBeCanceled)
+                    await adapter.InvokeVoidAsync("register", cancellationToken, arguments);
+                else
+                    await adapter.InvokeVoidAsync("register", arguments);
                 cancellationToken.ThrowIfCancellationRequested();
                 tools.TryAdd(descriptor.Name, registration);
                 return registration;
@@ -93,12 +100,14 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             ? registration.ExecuteAsync(input, cancellationToken)
             : ValueTask.FromException<JsonElement>(new WebMcpExecutionException("Tool unavailable."));
 
-    private async ValueTask<IJSObjectReference> GetModuleAsync()
+    private async ValueTask<IJSObjectReference> GetModuleAsync(CancellationToken cancellationToken)
     {
+        const string modulePath = "./_content/Dottor.AspNetCore.Components.WebMCP/webmcp.js";
         try
         {
-            module ??= await js.InvokeAsync<IJSObjectReference>(
-                "import", "./_content/Dottor.AspNetCore.Components.WebMCP/webmcp.js");
+            module ??= cancellationToken.CanBeCanceled
+                ? await js.InvokeAsync<IJSObjectReference>("import", cancellationToken, modulePath)
+                : await js.InvokeAsync<IJSObjectReference>("import", modulePath);
         }
         catch (JSDisconnectedException)
         {
@@ -106,23 +115,31 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             throw;
         }
         foreach (var id in pendingRemovals.ToArray())
-            await ForgetBrowserToolAsync(id);
+            await ForgetBrowserToolAsync(id, cancellationToken);
         return module;
     }
 
-    private async ValueTask ForgetBrowserToolAsync(string id)
+    private async ValueTask ForgetBrowserToolAsync(string id, CancellationToken cancellationToken = default)
     {
         if (module is null)
             return;
 
         try
         {
-            await module.InvokeVoidAsync("remove", id);
+            if (cancellationToken.CanBeCanceled)
+                await module.InvokeVoidAsync("remove", cancellationToken, id);
+            else
+                await module.InvokeVoidAsync("remove", id);
             pendingRemovals.Remove(id);
         }
         catch (JSDisconnectedException)
         {
             pendingRemovals.Add(id);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            pendingRemovals.Add(id);
+            throw;
         }
         catch (Exception exception) when (exception is JSException or OperationCanceledException)
         {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dottor.AspNetCore.Components.WebMCP;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,6 +16,18 @@ var result = await increment.Handler(GeneratedToolJson.ParseSchema("{}"), defaul
 if (result.GetInt32() != 6)
     throw new InvalidOperationException("The generated binding did not apply the default argument.");
 
+var echo = bindings.Single(binding => binding.Descriptor.Name == "echo");
+var echoed = await echo.Handler(GeneratedToolJson.ParseSchema("""{"value":null}"""), default);
+if (echoed.ValueKind != JsonValueKind.Null)
+    throw new InvalidOperationException("The generated binding did not preserve explicit JSON null.");
+
+try
+{
+    await echo.Handler(GeneratedToolJson.ParseSchema("{}"), default);
+    throw new InvalidOperationException("The generated binding accepted a missing JsonElement argument.");
+}
+catch (WebMcpInputException) { }
+
 var calculate = bindings.Single(binding => binding.Descriptor.Name == "calculate");
 var product = await calculate.Handler(GeneratedToolJson.ParseSchema(
     """{"calculation":{"operation":1,"input":{"Values":[3,7]}}}"""), default);
@@ -29,7 +42,13 @@ try
 }
 catch (WebMcpInputException) { }
 
-Console.WriteLine("Installed package generated and invoked private Razor methods with scalar and composite inputs.");
+using var schema = JsonDocument.Parse(calculate.Descriptor.InputSchema);
+var operands = schema.RootElement.GetProperty("properties").GetProperty("calculation")
+    .GetProperty("properties").GetProperty("input").GetProperty("properties");
+if (operands.TryGetProperty("InternalNote", out _))
+    throw new InvalidOperationException("The generated schema exposed an unconditionally ignored property.");
+
+Console.WriteLine("Installed package generated and invoked private tools on a derived Razor component.");
 
 #pragma warning disable BL0016 // This test double performs no browser interop.
 sealed class PrerenderInterop : IJSRuntime

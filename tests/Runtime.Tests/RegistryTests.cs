@@ -92,6 +92,53 @@ public sealed class RegistryTests
         Assert.Equal("Tool execution failed.", failure.Message);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancelingModuleImportReleasesTheRegistryForRetry(bool register)
+    {
+        var browser = new Browser(true) { Block = "import" };
+        await using var container = Services(browser);
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        using var cancellation = new CancellationTokenSource();
+
+        Task operation = register
+            ? registry.RegisterToolAsync(Descriptor, Answer, cancellation.Token).AsTask()
+            : registry.IsSupportedAsync(cancellation.Token).AsTask();
+        await browser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Empty(registry.GetTools());
+        Assert.Empty(browser.Registrations);
+
+        browser.Block = null;
+        Assert.True(await registry.IsSupportedAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+
+    [Fact]
+    public async Task CancelingPendingBrowserRegistrationRollsBackBeforeRetry()
+    {
+        var browser = new Browser(true) { Block = "register" };
+        await using var container = Services(browser);
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        using var cancellation = new CancellationTokenSource();
+
+        var operation = registry.RegisterToolAsync(Descriptor, Answer, cancellation.Token).AsTask();
+        await browser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(browser.Registrations);
+        cancellation.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => operation.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Empty(registry.GetTools());
+        Assert.Empty(browser.Registrations);
+
+        browser.Block = null;
+        await using var lease = await registry.RegisterToolAsync(Descriptor, Answer).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Single(browser.Registrations);
+        Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
+    }
+
     private static ValueTask<JsonElement> Answer(JsonElement input, CancellationToken token) =>
         ValueTask.FromResult(JsonSerializer.SerializeToElement(42, GeneratedToolJson.Scalar<int>()));
 
@@ -102,6 +149,9 @@ public sealed class RegistryTests
     private sealed class Browser(bool support) : IJSRuntime, IJSObjectReference
     {
         public int Imports { get; private set; }
+        public string? Block { get; set; }
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public HashSet<string> Registrations { get; } = [];
 
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
             Complete<T>(identifier, args, default);
@@ -109,19 +159,30 @@ public sealed class RegistryTests
         public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args)
             => Complete<T>(identifier, args, cancellationToken);
 
-        private ValueTask<T> Complete<T>(string identifier, object?[]? args, CancellationToken cancellationToken)
+        private async ValueTask<T> Complete<T>(string identifier, object?[]? args, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (identifier == "register")
+                Registrations.Add((string)args![0]!);
+
+            if (identifier == Block)
+            {
+                Entered.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).WaitAsync(TimeSpan.FromSeconds(10));
+            }
+
             switch (identifier)
             {
                 case "import":
                     Imports++;
-                    return ValueTask.FromResult((T)(object)this);
+                    return (T)(object)this;
                 case "isSupported":
-                    return ValueTask.FromResult((T)(object)support);
+                    return (T)(object)support;
                 case "register":
+                    return default!;
                 case "remove":
-                    return ValueTask.FromResult(default(T)!);
+                    Registrations.Remove((string)args![0]!);
+                    return default!;
                 default:
                     throw new InvalidOperationException(identifier);
             }
