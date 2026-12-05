@@ -1,0 +1,151 @@
+using Microsoft.Playwright;
+
+namespace WebMcp.Tests;
+
+public sealed class BrowserTests
+{
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
+    public async Task BrowserInteropUpdatesUiValidatesArgumentsAndRevokesToolsOnNavigation()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await browser.NewPageAsync();
+        var pageErrors = new List<string>();
+        page.PageError += (_, error) => pageErrors.Add(error);
+
+        await page.AddInitScriptAsync("""
+            const tools = new Map();
+            Object.defineProperty(document, 'modelContext', {
+                value: {
+                    async registerTool(tool, { signal }) {
+                        if (tools.has(tool.name)) throw new Error('Duplicate tool');
+                        tools.set(tool.name, tool);
+                        signal.addEventListener('abort', () => tools.delete(tool.name), { once: true });
+                    }
+                }
+            });
+            window.demoTools = tools;
+            """);
+
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await page.WaitForFunctionAsync("window.demoTools.has('increment_counter')");
+        var increment = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({ amount: 5 })");
+        Assert.Equal(5, increment);
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("5");
+
+        var product = await page.EvaluateAsync<string>("""
+            async () => {
+                const products = await demoTools.get('search_products').execute({ request: { Query: 'lamp' } });
+                return products[0].Name;
+            }
+            """);
+        Assert.Equal("Desk lamp", product);
+        await Assertions.Expect(page.GetByText("Field notebook", new() { Exact = true })).ToHaveCountAsync(0);
+
+        await page.EvaluateAsync("() => demoTools.get('add_product').execute({ productId: 2 })");
+        await page.WaitForFunctionAsync("window.demoTools.has('remove_product')");
+        await page.EvaluateAsync("() => demoTools.get('remove_product').execute({ ProductId: 2 })");
+        await page.WaitForFunctionAsync("!window.demoTools.has('remove_product')");
+
+        var invalid = await page.EvaluateAsync<string>("""
+            () => demoTools.get('increment_counter').execute({ amount: 'invalid' }).catch(error => error.message)
+            """);
+        Assert.Equal("Invalid tool arguments.", invalid);
+
+        await page.EvaluateAsync("""
+            () => {
+                window.demoAbort = new AbortController();
+                window.demoRun = demoTools.get('refresh_catalog').execute({}, { signal: demoAbort.signal })
+                    .catch(error => error.name);
+            }
+            """);
+        await Assertions.Expect(page.GetByText("Refreshing…", new() { Exact = true })).ToBeVisibleAsync();
+        var canceled = await page.EvaluateAsync<string>("() => { demoAbort.abort(); return demoRun; }");
+        Assert.Equal("AbortError", canceled);
+        await Assertions.Expect(page.GetByText("Refresh canceled.", new() { Exact = true })).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
+        await page.WaitForFunctionAsync("!window.demoTools.has('search_products')");
+        await page.WaitForFunctionAsync("window.demoTools.has('increment_counter')");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Unmount first counter" }).ClickAsync();
+        await page.WaitForFunctionAsync("!window.demoTools.has('increment_counter')");
+        Assert.True(pageErrors.Count == 0, string.Join(Environment.NewLine, pageErrors));
+    }
+
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
+    public async Task UnsupportedBrowserKeepsTheLocalPlaygroundAndMobileLayoutWorking()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await browser.NewPageAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.AddInitScriptAsync("Object.defineProperty(document, 'modelContext', { value: undefined });");
+        var errors = new List<string>();
+        page.PageError += (_, error) => errors.Add(error);
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await Assertions.Expect(page.GetByText("Browser API unavailable", new() { Exact = false })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Refresh tools" }).ClickAsync();
+        await page.GetByLabel("Tool", new() { Exact = true }).SelectOptionAsync("increment_counter");
+        await page.GetByLabel("JSON arguments").FillAsync("""{"amount":3}""");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Run tool" }).ClickAsync();
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("3");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+        Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));
+
+        var screenshot = Environment.GetEnvironmentVariable("WEBMCP_SCREENSHOT");
+        if (!string.IsNullOrEmpty(screenshot))
+            await page.ScreenshotAsync(new() { Path = screenshot, FullPage = true });
+    }
+
+    [BrowserFact("WEBMCP_TEST_URL", "WEBMCP_NATIVE")]
+    [Trait("Browser", "Native")]
+    public async Task DocumentModelContextExecutesTheRegisteredNativeTool()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright, native: true);
+        var page = await browser.NewPageAsync();
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        Assert.True(await page.EvaluateAsync<bool>("typeof document.modelContext?.executeTool === 'function'"),
+            $"The document WebMCP API is unavailable in Chromium {browser.Version}.");
+        var tool = await page.WaitForFunctionAsync("""
+            () => new Promise(resolve => {
+                const deadline = performance.now() + 10000;
+                async function find() {
+                    const tool = (await document.modelContext.getTools()).find(tool => tool.name === "increment_counter");
+                    if (tool || performance.now() >= deadline) resolve(tool);
+                    else setTimeout(find, 30);
+                }
+                find().catch(() => resolve(undefined));
+            })
+            """);
+        var result = await page.EvaluateAsync<string>("""
+            async tool => {
+                if (!tool) throw new Error("The native WebMCP registry did not expose increment_counter.");
+                const result = await document.modelContext.executeTool(tool, { amount: 4 });
+                return typeof result === "string" ? result : JSON.stringify(result);
+            }
+            """, tool);
+        Assert.Equal("4", result);
+        await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("4");
+    }
+
+    private static Task<IBrowser> LaunchAsync(IPlaywright playwright, bool native = false) =>
+        playwright.Chromium.LaunchAsync(new()
+        {
+            ExecutablePath = Environment.GetEnvironmentVariable("WEBMCP_CHROMIUM"),
+            Headless = !native,
+            ChromiumSandbox = true,
+            Args = native ? ["--enable-blink-features=WebMCP,WebMCPTesting"] : null
+        });
+
+    private sealed class BrowserFactAttribute : FactAttribute
+    {
+        public BrowserFactAttribute(params string[] variables)
+        {
+            var missing = variables.FirstOrDefault(variable => string.IsNullOrEmpty(Environment.GetEnvironmentVariable(variable)));
+            if (missing is not null)
+                Skip = $"Set {missing} to enable this browser test.";
+        }
+    }
+}

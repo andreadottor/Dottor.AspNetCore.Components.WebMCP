@@ -1,0 +1,60 @@
+@typeparam TInput
+@typeparam TResult
+@implements IAsyncDisposable
+@inject IWebMcpRegistry Registry
+@inject ILogger<WebMcpTool<TInput, TResult>> Logger
+
+@code {
+    private ToolOwnership? ownership;
+
+    /// <summary>Gets or sets the tool name.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>Gets or sets the tool description.</summary>
+    [Parameter, EditorRequired] public string Description { get; set; } = "";
+
+    /// <summary>Gets or sets the JSON Schema for tool arguments.</summary>
+    [Parameter, EditorRequired] public string InputSchema { get; set; } = "";
+
+    /// <summary>Gets or sets the application handler.</summary>
+    [Parameter, EditorRequired] public Func<TInput, CancellationToken, ValueTask<TResult>> Handler { get; set; } = default!;
+
+    /// <summary>Gets or sets the source-generated input metadata.</summary>
+    [Parameter, EditorRequired] public JsonTypeInfo<TInput> InputType { get; set; } = default!;
+
+    /// <summary>Gets or sets the source-generated result metadata.</summary>
+    [Parameter, EditorRequired] public JsonTypeInfo<TResult> ResultType { get; set; } = default!;
+
+    /// <summary>Gets or sets whether this tool is available.</summary>
+    [Parameter] public bool Enabled { get; set; } = true;
+
+    /// <summary>Gets or sets a callback that notifies the owning component of state changes.</summary>
+    [Parameter] public EventCallback Completed { get; set; }
+
+    protected override Task OnAfterRenderAsync(bool firstRender) =>
+        (ownership ??= new ToolOwnership(Registry, Logger)).UpdateAsync(Enabled
+            ? [new(new(Name, Description, InputSchema), ExecuteAsync)]
+            : []);
+
+    private async ValueTask<System.Text.Json.JsonElement> ExecuteAsync(
+        System.Text.Json.JsonElement input, CancellationToken token)
+    {
+        System.Text.Json.JsonElement result = default;
+        await InvokeAsync(async () =>
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                result = await WebMcpRegistryExtensions.Bind(Handler, InputType, ResultType)(input, token);
+            }
+            finally
+            {
+                await Completed.InvokeAsync();
+            }
+        });
+        return result;
+    }
+
+    /// <inheritdoc />
+    public ValueTask DisposeAsync() => ownership?.DisposeAsync() ?? ValueTask.CompletedTask;
+}

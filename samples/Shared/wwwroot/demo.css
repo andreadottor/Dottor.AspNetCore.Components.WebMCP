@@ -1,0 +1,37 @@
+:root {
+    color-scheme: light;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #172f36;
+    background: #eaf2f1;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+header { background: #173c46; color: #fff; }
+.frame { max-width: 76rem; margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3rem); }
+.bar, nav, .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.bar { justify-content: space-between; min-height: 4rem; }
+.brand { font-weight: 750; }
+header a { color: inherit; text-decoration: none; padding-block: .4rem; }
+nav a.active { text-decoration: underline; text-underline-offset: .4rem; }
+h1 { margin: 2rem 0 0; font-size: clamp(2rem, 4vw, 3.5rem); letter-spacing: -.05em; }
+h2, h3 { margin-top: 0; }
+.intro { margin: .25rem 0 1.5rem; }
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 24rem); gap: 1.25rem; align-items: start; padding-block: 1rem 2rem; }
+.examples { display: grid; gap: 1rem; }
+.panel { background: #fff; border: 1px solid #b5c9cc; border-radius: .65rem; padding: 1.2rem; }
+.count { display: block; font-size: 3rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: .5rem; }
+button, select, textarea { font: inherit; border: 1px solid #6a888f; border-radius: .35rem; padding: .45rem .7rem; color: inherit; background: #fff; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: #215465; color: white; }
+:focus-visible { outline: 3px solid #19748f; outline-offset: 3px; }
+.rows { list-style: none; padding: 0; }
+.rows li { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid #d5e0e1; padding-block: .65rem; gap: .6rem; }
+.rows small { display: block; }
+.playground { border-top: .32rem solid #215465; }
+.playground label { display: block; font-weight: 650; margin-top: .8rem; }
+.playground textarea, .playground select { display: block; width: 100%; margin-bottom: .65rem; }
+.playground textarea { min-height: 6rem; resize: vertical; font-family: monospace; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.status { color: #245a68; font-size: .9rem; }
+@media (max-width: 48rem) { .workspace { grid-template-columns: minmax(0, 1fr); } }

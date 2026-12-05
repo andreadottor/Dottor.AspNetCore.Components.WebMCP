@@ -1,0 +1,26 @@
+@page "/lifecycle"
+
+<h1>Component lifecycle</h1>
+<p class="intro">Mount a counter to register its tools. A second counter tries to register the same names.</p>
+<div class="actions">
+    <button @onclick="() => first = !first">@(first ? "Unmount first counter" : "Mount first counter")</button>
+    <button @onclick="() => second = !second">@(second ? "Unmount second counter" : "Mount second counter")</button>
+</div>
+<div class="workspace">
+    <div class="examples">
+        @if (first)
+        {
+            <Counter />
+        }
+        @if (second)
+        {
+            <Counter />
+        }
+    </div>
+    <Playground />
+</div>
+
+@code {
+    private bool first = true;
+    private bool second;
+}

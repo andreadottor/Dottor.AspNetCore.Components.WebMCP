@@ -1,0 +1,76 @@
+@implements IAsyncDisposable
+@inject IWebMcpRegistry Registry
+
+<section class="panel playground">
+    <h2>WebMCP playground</h2>
+    <p>Development demo. Local invocation exercises the Blazor tool path without checking native WebMCP compatibility.</p>
+    <WebMcpSupported>
+        <Supported><p class="status">Browser API available</p></Supported>
+        <NotSupported><p class="status">Browser API unavailable · Local invocation available</p></NotSupported>
+        <Loading><p class="status">Checking browser API…</p></Loading>
+    </WebMcpSupported>
+    <button @onclick="Refresh">Refresh tools</button>
+    <label for="tool-name">Tool</label>
+    <select id="tool-name" @bind="selected">
+        <option value="">Select a tool</option>
+        @foreach (var tool in tools)
+        {
+            <option value="@tool.Name">@tool.Name</option>
+        }
+    </select>
+    @if (tools.FirstOrDefault(tool => tool.Name == selected) is { } descriptor)
+    {
+        <details><summary>Input schema</summary><pre>@descriptor.InputSchema</pre></details>
+    }
+    <label for="tool-input">JSON arguments</label>
+    <textarea id="tool-input" spellcheck="false" @bind="arguments"></textarea>
+    <div class="actions">
+        <button class="primary" @onclick="Invoke" disabled="@(selected.Length == 0 || running is not null)">Run tool</button>
+        <button @onclick="Cancel" disabled="@(running is null)">Cancel</button>
+    </div>
+    <pre aria-live="polite">@result</pre>
+</section>
+
+@code {
+    private IReadOnlyList<WebMcpToolDescriptor> tools = [];
+    private string selected = "";
+    private string arguments = "{}";
+    private string result = "";
+    private CancellationTokenSource? running;
+
+    private void Refresh() => tools = Registry.GetTools();
+
+    private async Task Invoke()
+    {
+        using var source = new CancellationTokenSource();
+        running = source;
+        try
+        {
+            using var input = JsonDocument.Parse(arguments);
+            var value = await Registry.InvokeAsync(selected, input.RootElement, source.Token);
+            result = value.GetRawText();
+        }
+        catch (Exception exception) when (exception is JsonException or WebMcpExecutionException or OperationCanceledException)
+        {
+            result = exception switch
+            {
+                JsonException => "Enter valid JSON arguments.",
+                OperationCanceledException => "Tool execution canceled.",
+                _ => exception.Message
+            };
+        }
+        finally
+        {
+            running = null;
+            Refresh();
+        }
+    }
+
+    private void Cancel() => running?.Cancel();
+
+    public ValueTask DisposeAsync()
+    {
+        Cancel();
+        return ValueTask.CompletedTask;
+    }
+}

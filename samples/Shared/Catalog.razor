@@ -1,0 +1,22 @@
+@implements IWebMcpComponent
+<WebMcpTools Owner="this" />
+
+<section class="panel">
+    <h2>Product catalog</h2>
+    <ul class="rows">
+        @foreach (var product in visible)
+        {
+            <li @key="product.Id">
+                <span><strong>@product.Name</strong><small>@product.Category · $@product.Price</small></span>
+                <button @onclick="() => AddProduct(product.Id)">Add</button>
+            </li>
+        }
+    </ul>
+    <h3>Shopping cart</h3>
+    <p aria-live="polite">@Summary().Items item(s) · $@Summary().Total</p>
+    <WebMcpTool TInput="CartChange" TResult="CartSummary" Name="remove_product"
+                Description="Removes an item from the cart."
+                InputSchema="@RemoveSchema" Handler="RemoveProduct"
+                InputType="SampleJsonContext.Default.CartChange" ResultType="SampleJsonContext.Default.CartSummary"
+                Enabled="@(cart.Count > 0)" Completed="OnCartChanged" />
+</section>
