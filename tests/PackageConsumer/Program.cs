@@ -91,6 +91,16 @@ static async Task VerifyRazorToolHandlersAndRenderingAsync()
     Check((await RunAsync("value_task_result")).GetInt32() == 22, "The ValueTask handler did not serialize its result.");
     await ExpectDisplayAsync(22);
 
+    foreach (var name in new[] { "canceled_task", "canceled_value_task" })
+    {
+        try
+        {
+            var unexpected = await RunAsync(name);
+            throw new InvalidOperationException($"Canceled handler {name} returned a successful result: {unexpected.GetRawText()}.");
+        }
+        catch (WebMcpExecutionException exception) when (exception.Message == "Tool execution failed.") { }
+    }
+
     using var scalar = JsonDocument.Parse(registry.GetTools().Single(tool => tool.Name == "add").InputSchema);
     var amount = scalar.RootElement.GetProperty("properties").GetProperty("amount");
     Check(amount.GetProperty("type").GetString() == "integer" && amount.GetProperty("default").GetInt32() == 2 &&

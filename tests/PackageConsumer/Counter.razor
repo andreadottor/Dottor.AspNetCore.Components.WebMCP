@@ -13,6 +13,8 @@
 <WebMcpFunction Name="current" Description="Reads the displayed value." Handler="Read" />
 <WebMcpFunction TResult="int" Name="task_result" Description="Increments using Task." TaskHandler="NextAsync" />
 <WebMcpFunction TResult="int" Name="value_task_result" Description="Increments using ValueTask." ValueTaskHandler="NextValueAsync" />
+<WebMcpFunction TResult="int" Name="canceled_task" Description="Returns an already canceled Task." TaskHandler="CancelTaskAsync" />
+<WebMcpFunction TResult="int" Name="canceled_value_task" Description="Cancels after yielding." ValueTaskHandler="CancelValueTaskAsync" />
 <WebMcpInputTool TInput="int" TResult="int" Name="add" Description="Adds an amount."
                  ParameterName="amount" ParameterDescription="Amount to add." DefaultValue="2" Handler="Add" />
 <WebMcpInputTool TInput="int?" TResult="int?" Name="nullable" Description="Echoes a nullable integer."
@@ -33,6 +35,14 @@
     private int Read() => displayed;
     private async Task<int> NextAsync() { await Task.Yield(); return ++displayed; }
     private async ValueTask<int> NextValueAsync() { await Task.Yield(); return ++displayed; }
+    private Task<int> CancelTaskAsync() => Task.FromCanceled<int>(new CancellationToken(canceled: true));
+
+    private async ValueTask<int> CancelValueTaskAsync()
+    {
+        await Task.Yield();
+        return await ValueTask.FromCanceled<int>(new CancellationToken(canceled: true));
+    }
+
     private int Add(int amount) => displayed += amount;
     private static int? EchoNullable(int? value) => value;
     private static Calculation EchoCalculation(Calculation value) => value;

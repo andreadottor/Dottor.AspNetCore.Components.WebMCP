@@ -72,11 +72,14 @@ public abstract class WebMcpToolComponentBase : ComponentBase, IAsyncDisposable
         if (Completed.HasDelegate || handler.Target is not IHandleEvent receiver)
             return await invoke();
 
+        Task? execution = null;
         T result = default!;
-        await receiver.HandleEventAsync(new EventCallbackWorkItem((Func<Task>)Execute), null);
+        await receiver.HandleEventAsync(new EventCallbackWorkItem((Func<Task>)(() => execution = ExecuteAsync())), null);
+        // Blazor can suppress cancellation of the event callback. Observe the handler's task directly.
+        await (execution ?? throw new InvalidOperationException("The event receiver did not execute the tool handler."));
         return result;
 
-        async Task Execute() => result = await invoke();
+        async Task ExecuteAsync() => result = await invoke();
     }
 
     private async ValueTask<JsonElement> ExecuteAsync(JsonElement input, CancellationToken token)
