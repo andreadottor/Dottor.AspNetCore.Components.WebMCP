@@ -1,4 +1,6 @@
-@implements IWebMcpComponent
+<WebMcpAction Name="reset_counter" Description="Sets the counter to zero." Handler="Reset" />
+<WebMcpInputTool TInput="int" TResult="int" Name="increment_counter" Description="Increments the current counter."
+                 ParameterName="amount" ParameterDescription="Amount to add." DefaultValue="1" Handler="Increment" />
 <WebMcpTools Owner="this" />
 
 <section class="panel">
@@ -14,16 +16,12 @@
 @code {
     private int count;
 
-    [WebMcpToolAttribute("increment_counter")]
-    [Description("Increments the current counter.")]
-    private int Increment([Description("Amount to add")] int amount = 1) => count = checked(count + amount);
+    private int Increment(int amount) => count = checked(count + amount);
 
     [WebMcpToolAttribute("decrement_counter")]
     [Description("Decrements the current counter.")]
     private int Decrement(int amount = 1) => count = checked(count - amount);
 
-    [WebMcpToolAttribute("reset_counter")]
-    [Description("Sets the counter to zero.")]
     private void Reset() => count = 0;
 
     [WebMcpToolAttribute("get_current_count", ReadOnlyHint = true)]

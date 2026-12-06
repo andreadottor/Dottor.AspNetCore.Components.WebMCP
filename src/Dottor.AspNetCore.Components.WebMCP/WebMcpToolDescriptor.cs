@@ -23,6 +23,9 @@ public sealed class WebMcpToolAttribute(string? name = null) : Attribute
     public bool ReadOnlyHint { get; set; }
     /// <summary>Gets or sets the consequential action hint.</summary>
     public bool ConsequentialHint { get; set; }
+    /// <summary>Gets or sets the name of an instance bool property or parameterless bool method
+    /// that controls whether the tool is advertised after each interactive render.</summary>
+    public string? EnabledWhen { get; set; }
 }
 
 /// <summary>Identifies a user-authored JSON source-generation context for tool parameters and results.</summary>
@@ -43,7 +46,11 @@ public delegate ValueTask<JsonElement> WebMcpHandler(JsonElement input, Cancella
 /// <summary>Associates a descriptor with a handler for a component instance.</summary>
 /// <param name="Descriptor">The browser-facing tool description.</param>
 /// <param name="Handler">The function that executes the tool.</param>
-public sealed record WebMcpToolBinding(WebMcpToolDescriptor Descriptor, WebMcpHandler Handler);
+public sealed record WebMcpToolBinding(WebMcpToolDescriptor Descriptor, WebMcpHandler Handler)
+{
+    /// <summary>Gets the optional availability predicate evaluated after the owning component renders.</summary>
+    public Func<bool>? IsAvailable { get; init; }
+}
 
 /// <summary>Exposes instance tool bindings to the interactive lifecycle component.</summary>
 public interface IWebMcpComponent

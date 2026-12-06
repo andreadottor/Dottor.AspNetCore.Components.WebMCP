@@ -28,33 +28,31 @@ Add `builder.Services.AddWebMcp();` to your app. Interactive WebAssembly and Aut
 
 ```razor
 @page "/counter"
-@using System.ComponentModel
 @using Dottor.AspNetCore.Components.WebMCP
-@implements IWebMcpComponent
 @rendermode @(Microsoft.AspNetCore.Components.Web.RenderMode.InteractiveServer)
 
-<WebMcpTools Owner="this" />
+<WebMcpAction Name="reset_counter" Description="Resets the counter." Handler="ResetCounter" />
+<WebMcpInputTool TInput="int" TResult="int" Name="increment_counter"
+                 Description="Increments the counter." ParameterName="amount"
+                 Handler="IncrementCounter" />
 
 <p>Count: @count</p>
-<button @onclick="() => Increment(1)">Increment</button>
 
 @code {
     private int count;
 
-    [WebMcpTool("increment_counter")]
-    [Description("Increments the current counter.")]
-    private int Increment([Description("Amount to add")] int amount = 1)
-        => count = checked(count + amount);
+    private void ResetCounter() => count = 0;
+    private int IncrementCounter(int amount) => count += amount;
 }
 ```
 
-The generated binding dispatches to the renderer and requests a fresh render after execution. Keep `WebMcpTools` inside the same interactive subtree as its owner.
+The two tools derive their input schemas and use built-in serialization metadata. Blazor rerenders the owner after either handler runs. The increment tool takes an object such as `{"amount":3}` and returns the new count.
 
 | Approach | Use |
 | --- | --- |
-| [Attributed methods](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/source-generator.md) | Generate names, JSON schemas and bindings for methods in Razor or partial code-behind |
-| [Razor component](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#razor-tool) | Declare an explicit typed delegate and toggle availability with `Enabled` |
-| [Programmatic registration](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#programmatic-registration) | Register a JSON or typed handler and own the returned asynchronous lease |
+| [Simple Razor tools](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#razor-tools) | Declare parameterless, scalar and DTO tools with typed handlers |
+| [Attributed methods](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/source-generator.md) | Generate names, schemas and direct invokers at compile time, with per-tool availability |
+| [Advanced Razor and programmatic registration](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/getting-started.md#advanced-razor-registration) | Supply explicit schemas, metadata and handlers, or manage a registration lease |
 
 ## Compatibility and tooling
 

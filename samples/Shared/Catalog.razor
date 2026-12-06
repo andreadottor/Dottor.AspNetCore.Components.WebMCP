@@ -1,5 +1,7 @@
-@implements IWebMcpComponent
 <WebMcpTools Owner="this" />
+<WebMcpInputTool TInput="SearchRequest" TResult="Product[]" Name="search_products"
+                 Description="Searches and updates the visible catalog."
+                 Handler="SearchProducts" JsonContext="SampleJsonContext.Default" />
 
 <section class="panel">
     <h2>Product catalog</h2>
@@ -14,9 +16,5 @@
     </ul>
     <h3>Shopping cart</h3>
     <p aria-live="polite">@Summary().Items item(s) · $@Summary().Total</p>
-    <WebMcpTool TInput="CartChange" TResult="CartSummary" Name="remove_product"
-                Description="Removes an item from the cart."
-                InputSchema="@RemoveSchema" Handler="RemoveProduct"
-                InputType="SampleJsonContext.Default.CartChange" ResultType="SampleJsonContext.Default.CartSummary"
-                Enabled="@(cart.Count > 0)" Completed="OnCartChanged" />
+    <button @onclick="() => { Checkout(); }" disabled="@(!CanCheckout)">Checkout</button>
 </section>

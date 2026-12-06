@@ -195,6 +195,57 @@ public sealed class RegistryTests
             Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AvailabilityRetiresOnlyItsOwnLeaseAndDisposalCancelsRetiredInvocations(bool disposeOwner)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        await using var owner = new ToolOwnership(registry, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+        var enabled = true;
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var conditional = new WebMcpToolBinding(Descriptor with { Name = "conditional" }, async (_, token) =>
+        {
+            entered.SetResult();
+            await finish.Task.WaitAsync(token);
+            return GeneratedToolJson.Null;
+        }) { IsAvailable = () => enabled };
+        WebMcpToolBinding[] tools = [new(Descriptor, Answer), conditional];
+
+        await owner.UpdateAsync([tools[0]]);
+        var originalRegistration = Assert.Single(browser.Registrations);
+        await owner.UpdateAsync(tools);
+        var invocation = registry.InvokeAsync("conditional", Empty).AsTask();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        enabled = false;
+        await owner.UpdateAsync(tools);
+        await owner.UpdateAsync(tools);
+        Assert.Equal(originalRegistration, Assert.Single(browser.Registrations));
+        Assert.False(invocation.IsCompleted);
+        await Assert.ThrowsAsync<WebMcpExecutionException>(() => registry.InvokeAsync("conditional", Empty).AsTask());
+
+        if (disposeOwner)
+        {
+            await owner.DisposeAsync();
+            Assert.Empty(browser.Registrations);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => invocation.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+        else
+        {
+            enabled = true;
+            await owner.UpdateAsync(tools);
+            Assert.Equal(2, browser.Registrations.Count);
+            Assert.Contains(originalRegistration, browser.Registrations);
+            finish.SetResult();
+            Assert.Equal(JsonValueKind.Null, (await invocation.WaitAsync(TimeSpan.FromSeconds(5))).ValueKind);
+            Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
+        }
+    }
+
     [Fact]
     public async Task BrowserCancellationImmediatelyAfterDispatchReachesTheHandler()
     {

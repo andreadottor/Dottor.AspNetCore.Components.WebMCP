@@ -6,7 +6,7 @@ All five GitHub Actions runs before this review failed during Chromium installat
 
 On Ubuntu 24.04, [the first PR run](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/actions/runs/47579912829) installed Chromium, but its executable could not start with the sandbox enabled. The browser jobs use Chrome Stable at the system path covered by [Ubuntu’s AppArmor profile](https://chromium.googlesource.com/chromium/src/+/main/docs/security/apparmor-userns-restrictions.md). The CI, browser publish, documentation and NuGet release workflows passed actionlint. Both CI test loops were exercised under GitHub Actions' explicit `bash --noprofile --norc -eo pipefail` shell with the first test command forced to return 37. Each loop exited with 37 before reaching a second iteration. The documentation workflow passed in the first PR run.
 
-## Local verification
+## Preview-readiness baseline
 
 The Release build used SDK 11.0.100 with .NET 10.0.15 and 11.0.0 runtimes on Ubuntu 26.04. The browser runs used Chrome for Testing 159.0.8154.6 with Chromium sandboxing enabled.
 
@@ -38,6 +38,6 @@ tests/verify-package.sh artifacts/packages
 - Generated bindings test missing, null, duplicate and out-of-range values. The package consumer checks nested DTO and array validation, numeric enums and short-form `[WebMcpTool]` attributes in Razor. See [validation by registration style](supported-types.md#validation-by-registration-style).
 - The [WebMCP draft](https://webmachinelearning.github.io/webmcp/) defines document registration, removal by registration signal, and cancellation by a separate execution signal. Chromium's native tests cover discovery, a read-only annotation, execution, the result, cancellation that reaches the .NET handler, removal and rejection of an old tool handle. Simulated tests also cover cancellation immediately after dispatch. No external AI agent was used, and server Native AOT is outside the preview scope.
 
-The preview retains fixed limits and the existing public registration APIs. For parameterless or scalar tools, the generated method API handles schema and metadata. For individual availability, use separately owned generated tool groups or programmatic leases.
+The Razor developer experience changes extend the installed package consumer to compile and execute all six parameterless return shapes, named scalar inputs with defaults, DTO contracts and the advanced Razor component. The consumer checks rendered output, registration counts and removal after unmount. The browser suite verifies automatic updates and that cart availability changes preserve unrelated registrations. The runtime suite checks that an active invocation can finish after retirement and that disposing the owner cancels retired invocations.
 
 GitHub Pages is opt-in through the Documentation workflow on `main`. No package, GitHub release or Pages deployment was published during this review.

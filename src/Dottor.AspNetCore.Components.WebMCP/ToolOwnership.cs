@@ -7,8 +7,9 @@ namespace Dottor.AspNetCore.Components.WebMCP;
 internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger logger) : IAsyncDisposable
 {
     private readonly SemaphoreSlim gate = new(1);
-    private IReadOnlyList<WebMcpToolDescriptor> descriptors = [];
-    private readonly List<IAsyncDisposable> leases = [];
+    private readonly Dictionary<WebMcpToolDescriptor, IAsyncDisposable> leases = [];
+    private readonly Dictionary<WebMcpToolDescriptor, WebMcpToolBinding> desired = [];
+    private readonly List<WebMcpToolDescriptor> added = [];
     private readonly ConcurrentDictionary<string, WebMcpRegistry.Registration> retiring = new();
     private bool disposed;
     private object? currentOwner;
@@ -18,23 +19,58 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         await gate.WaitAsync();
         try
         {
-            if (disposed || (ReferenceEquals(owner, currentOwner) &&
-                bindings.Select(binding => binding.Descriptor).SequenceEqual(descriptors)))
+            if (disposed)
                 return;
 
-            await RemoveAsync(cancelActive: !ReferenceEquals(owner, currentOwner));
+            if (!ReferenceEquals(owner, currentOwner))
+            {
+                await RemoveAllAsync();
+                currentOwner = owner;
+            }
+
             try
             {
-                foreach (var binding in bindings)
-                    leases.Add(await registry.RegisterToolAsync(binding.Descriptor, binding.Handler));
-                descriptors = bindings.Select(binding => binding.Descriptor).ToArray();
-                currentOwner = owner;
+                desired.Clear();
+                for (var index = 0; index < bindings.Count; index++)
+                {
+                    var binding = bindings[index];
+                    if (binding.IsAvailable?.Invoke() is not false && !desired.TryAdd(binding.Descriptor, binding))
+                        throw new InvalidOperationException("Duplicate WebMCP tool descriptor.");
+                }
+
+                // Dictionary removal preserves its active enumerators on supported .NET versions.
+                foreach (var (descriptor, lease) in leases)
+                {
+                    if (desired.ContainsKey(descriptor))
+                        continue;
+
+                    leases.Remove(descriptor);
+                    await RetireAsync(lease);
+                }
+
+                foreach (var (descriptor, binding) in desired)
+                {
+                    if (leases.ContainsKey(descriptor))
+                        continue;
+
+                    leases.Add(descriptor, await registry.RegisterToolAsync(descriptor, binding.Handler));
+                    added.Add(descriptor);
+                }
             }
             catch (Exception exception) when (exception is JSException or JSDisconnectedException or InvalidOperationException
                 or OperationCanceledException or ArgumentException or System.Text.Json.JsonException)
             {
-                await RemoveAsync();
+                foreach (var descriptor in added)
+                {
+                    leases.Remove(descriptor, out var lease);
+                    await lease!.DisposeAsync();
+                }
+
                 LogRegistrationFailure(logger, exception.GetType().Name);
+            }
+            finally
+            {
+                added.Clear();
             }
         }
         finally
@@ -43,28 +79,26 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         }
     }
 
-    private async ValueTask RemoveAsync(bool cancelActive = true)
+    private async ValueTask RetireAsync(IAsyncDisposable lease)
     {
-        foreach (var lease in leases)
+        if (lease is WebMcpRegistry.Registration registration)
         {
-            if (!cancelActive && lease is WebMcpRegistry.Registration registration)
-            {
-                retiring.TryAdd(registration.Id, registration);
-                await registration.RetireAsync(released => retiring.TryRemove(released.Id, out _));
-            }
-            else
-                await lease.DisposeAsync();
+            retiring.TryAdd(registration.Id, registration);
+            await registration.RetireAsync(released => retiring.TryRemove(released.Id, out _));
         }
-        leases.Clear();
-        if (cancelActive)
-        {
-            foreach (var registration in retiring.Values)
-                await registration.DisposeAsync();
-            retiring.Clear();
-        }
+        else
+            await lease.DisposeAsync();
+    }
 
-        descriptors = [];
-        currentOwner = null;
+    private async ValueTask RemoveAllAsync()
+    {
+        foreach (var lease in leases.Values)
+            await lease.DisposeAsync();
+        leases.Clear();
+
+        foreach (var registration in retiring.Values)
+            await registration.DisposeAsync();
+        retiring.Clear();
     }
 
     public async ValueTask DisposeAsync()
@@ -73,7 +107,7 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         try
         {
             disposed = true;
-            await RemoveAsync();
+            await RemoveAllAsync();
         }
         finally
         {
