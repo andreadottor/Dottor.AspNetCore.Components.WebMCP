@@ -17,13 +17,19 @@ else
 @code {
     private bool? isSupported;
 
-    /// <summary>Gets or sets the content displayed when the browser exposes the API.</summary>
+    /// <summary>
+    /// Gets or sets the content displayed when the browser exposes the API.
+    /// </summary>
     [Parameter] public RenderFragment? Supported { get; set; }
 
-    /// <summary>Gets or sets the content displayed when the API is unavailable.</summary>
+    /// <summary>
+    /// Gets or sets the content displayed when the API is unavailable.
+    /// </summary>
     [Parameter] public RenderFragment? NotSupported { get; set; }
 
-    /// <summary>Gets or sets the content displayed before checking browser support.</summary>
+    /// <summary>
+    /// Gets or sets the content displayed before checking browser support.
+    /// </summary>
     [Parameter] public RenderFragment? Loading { get; set; }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

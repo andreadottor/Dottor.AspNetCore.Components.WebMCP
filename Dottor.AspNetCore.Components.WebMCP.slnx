@@ -1,13 +1,19 @@
 <Solution>
-  <Project Path="samples/Client/Client.csproj" />
-  <Project Path="samples/InteractiveAuto/InteractiveAuto.csproj" />
-  <Project Path="samples/InteractiveServer/InteractiveServer.csproj" />
-  <Project Path="samples/InteractiveWebAssembly/InteractiveWebAssembly.csproj" />
-  <Project Path="samples/Shared/Shared.csproj" />
   <Project Path="src/Dottor.AspNetCore.Components.WebMCP/Dottor.AspNetCore.Components.WebMCP.csproj" />
   <Project Path="src/Dottor.AspNetCore.Components.WebMCP.Generators/Dottor.AspNetCore.Components.WebMCP.Generators.csproj" />
-  <Project Path="tests/Generators.Tests/Generators.Tests.csproj" />
-  <Project Path="tests/Integration.Tests/Integration.Tests.csproj" />
-  <Project Path="tests/Runtime.Tests/Runtime.Tests.csproj" />
-  <Project Path="benchmarks/WebMCP.Benchmarks/WebMCP.Benchmarks.csproj" />
+  <Folder Name="/Benchmarks/">
+    <Project Path="benchmarks/WebMCP.Benchmarks/WebMCP.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/Samples/">
+    <Project Path="samples/Client/Client.csproj" />
+    <Project Path="samples/InteractiveAuto/InteractiveAuto.csproj" />
+    <Project Path="samples/InteractiveServer/InteractiveServer.csproj" />
+    <Project Path="samples/InteractiveWebAssembly/InteractiveWebAssembly.csproj" />
+    <Project Path="samples/Shared/Shared.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/Generators.Tests/Generators.Tests.csproj" />
+    <Project Path="tests/Integration.Tests/Integration.Tests.csproj" />
+    <Project Path="tests/Runtime.Tests/Runtime.Tests.csproj" />
+  </Folder>
 </Solution>

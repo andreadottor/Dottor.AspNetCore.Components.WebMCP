@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "InteractiveServer": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:52695;http://localhost:52696"
+    }
+  }
+}

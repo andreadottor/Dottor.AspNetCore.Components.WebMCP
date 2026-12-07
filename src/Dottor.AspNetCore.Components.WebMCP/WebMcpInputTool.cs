@@ -7,9 +7,15 @@ using Microsoft.AspNetCore.Components;
 
 namespace Dottor.AspNetCore.Components.WebMCP;
 
-/// <summary>Registers a typed Razor tool using a named scalar or an object JSON contract.</summary>
-/// <typeparam name="TInput">The scalar or DTO input type.</typeparam>
-/// <typeparam name="TResult">The serialized result type.</typeparam>
+/// <summary>
+/// Registers a typed Razor tool using a named scalar or an object JSON contract.
+/// </summary>
+/// <typeparam name="TInput">
+/// The scalar or DTO input type.
+/// </typeparam>
+/// <typeparam name="TResult">
+/// The serialized result type.
+/// </typeparam>
 public sealed class WebMcpInputTool<TInput, TResult> : WebMcpToolComponentBase
 {
     private static readonly JsonSchemaExporterOptions ObjectSchemaOptions = new()
@@ -21,34 +27,54 @@ public sealed class WebMcpInputTool<TInput, TResult> : WebMcpToolComponentBase
     private string? schema;
     private bool hasDefault;
 
-    /// <summary>Gets or sets a synchronous handler.</summary>
+    /// <summary>
+    /// Gets or sets a synchronous handler.
+    /// </summary>
     [Parameter] public Func<TInput, TResult>? Handler { get; set; }
 
-    /// <summary>Gets or sets an asynchronous Task handler.</summary>
+    /// <summary>
+    /// Gets or sets an asynchronous Task handler.
+    /// </summary>
     [Parameter] public Func<TInput, Task<TResult>>? TaskHandler { get; set; }
 
-    /// <summary>Gets or sets an asynchronous ValueTask handler.</summary>
+    /// <summary>
+    /// Gets or sets an asynchronous ValueTask handler.
+    /// </summary>
     [Parameter] public Func<TInput, ValueTask<TResult>>? ValueTaskHandler { get; set; }
 
-    /// <summary>Gets or sets the JSON property name for a single built-in scalar input. Omit for DTO inputs.</summary>
+    /// <summary>
+    /// Gets or sets the JSON property name for a single built-in scalar input. Omit for DTO inputs.
+    /// </summary>
     [Parameter] public string? ParameterName { get; set; }
 
-    /// <summary>Gets or sets the description of the named scalar parameter.</summary>
+    /// <summary>
+    /// Gets or sets the description of the named scalar parameter.
+    /// </summary>
     [Parameter] public string? ParameterDescription { get; set; }
 
-    /// <summary>Gets or sets the value used when the named scalar is omitted. Supplying this parameter makes it optional.</summary>
+    /// <summary>
+    /// Gets or sets the value used when the named scalar is omitted. Supplying this parameter makes it optional.
+    /// </summary>
     [Parameter] public TInput DefaultValue { get; set; } = default!;
 
-    /// <summary>Gets or sets the source-generated context for complex inputs and results.</summary>
+    /// <summary>
+    /// Gets or sets the source-generated context for complex inputs and results.
+    /// </summary>
     [Parameter] public JsonSerializerContext? JsonContext { get; set; }
 
-    /// <summary>Gets or sets explicit source-generated input metadata.</summary>
+    /// <summary>
+    /// Gets or sets explicit source-generated input metadata.
+    /// </summary>
     [Parameter] public JsonTypeInfo<TInput>? InputType { get; set; }
 
-    /// <summary>Gets or sets explicit source-generated result metadata.</summary>
+    /// <summary>
+    /// Gets or sets explicit source-generated result metadata.
+    /// </summary>
     [Parameter] public JsonTypeInfo<TResult>? ResultType { get; set; }
 
-    /// <summary>Gets or sets an optional explicit schema override for a DTO input.</summary>
+    /// <summary>
+    /// Gets or sets an optional explicit schema override for a DTO input.
+    /// </summary>
     [Parameter] public string? InputSchema { get; set; }
 
     /// <inheritdoc />

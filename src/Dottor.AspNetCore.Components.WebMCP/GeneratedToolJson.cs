@@ -5,25 +5,35 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Dottor.AspNetCore.Components.WebMCP;
 
-/// <summary>JSON operations used by generated invokers.</summary>
+/// <summary>
+/// JSON operations used by generated invokers.
+/// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
 public static class GeneratedToolJson
 {
-    /// <summary>Gets the JSON null value for a tool without a return value.</summary>
+    /// <summary>
+    /// Gets the JSON null value for a tool without a return value.
+    /// </summary>
     public static JsonElement Null { get; } = JsonSerializer.SerializeToElement<object?>(null, BuiltInJsonContext.Default.Object);
 
-    /// <summary>Gets explicit metadata from a source-generated context.</summary>
+    /// <summary>
+    /// Gets explicit metadata from a source-generated context.
+    /// </summary>
     public static JsonTypeInfo<T> Metadata<T>(JsonSerializerContext context) =>
         context.GetTypeInfo(typeof(T)) as JsonTypeInfo<T>
         ?? throw new InvalidOperationException("The tool JSON context does not contain the required metadata.");
 
-    /// <summary>Gets metadata for a supported scalar.</summary>
+    /// <summary>
+    /// Gets metadata for a supported scalar.
+    /// </summary>
     public static JsonTypeInfo<T> Scalar<T>() => Metadata<T>(BuiltInJsonContext.Default);
 
     internal static JsonTypeInfo<T> Resolve<T>(JsonTypeInfo<T>? metadata, JsonSerializerContext? context) =>
         metadata ?? context?.GetTypeInfo(typeof(T)) as JsonTypeInfo<T> ?? Scalar<T>();
 
-    /// <summary>Reads one argument using explicit metadata and nullability.</summary>
+    /// <summary>
+    /// Reads one argument using explicit metadata and nullability.
+    /// </summary>
     public static T Read<T>(JsonElement input, JsonTypeInfo<T> metadata, bool acceptsNull)
     {
         if (!acceptsNull && input.ValueKind == JsonValueKind.Null)
@@ -31,7 +41,9 @@ public static class GeneratedToolJson
         return input.Deserialize(metadata)!;
     }
 
-    /// <summary>Checks the shape of an input against a schema emitted by the generator.</summary>
+    /// <summary>
+    /// Checks the shape of an input against a schema emitted by the generator.
+    /// </summary>
     public static void Validate(JsonElement input, JsonElement schema)
     {
         if (!Matches(input, schema))
@@ -129,14 +141,18 @@ public static class GeneratedToolJson
         return false;
     }
 
-    /// <summary>Parses and takes ownership of a generated schema.</summary>
+    /// <summary>
+    /// Parses and takes ownership of a generated schema.
+    /// </summary>
     public static JsonElement ParseSchema(string schema)
     {
         using var document = JsonDocument.Parse(schema);
         return document.RootElement.Clone();
     }
 
-    /// <summary>Raises an invalid input error in a generated expression.</summary>
+    /// <summary>
+    /// Raises an invalid input error in a generated expression.
+    /// </summary>
     public static T Missing<T>() => throw new WebMcpInputException();
 }
 

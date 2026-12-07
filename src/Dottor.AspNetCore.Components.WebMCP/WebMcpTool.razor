@@ -7,28 +7,44 @@
 @code {
     private ToolOwnership? ownership;
 
-    /// <summary>Gets or sets the tool name.</summary>
+    /// <summary>
+    /// Gets or sets the tool name.
+    /// </summary>
     [Parameter, EditorRequired] public string Name { get; set; } = "";
 
-    /// <summary>Gets or sets the tool description.</summary>
+    /// <summary>
+    /// Gets or sets the tool description.
+    /// </summary>
     [Parameter, EditorRequired] public string Description { get; set; } = "";
 
-    /// <summary>Gets or sets the JSON Schema for tool arguments.</summary>
+    /// <summary>
+    /// Gets or sets the JSON Schema for tool arguments.
+    /// </summary>
     [Parameter, EditorRequired] public string InputSchema { get; set; } = "";
 
-    /// <summary>Gets or sets the application handler.</summary>
+    /// <summary>
+    /// Gets or sets the application handler.
+    /// </summary>
     [Parameter, EditorRequired] public Func<TInput, CancellationToken, ValueTask<TResult>> Handler { get; set; } = default!;
 
-    /// <summary>Gets or sets the source-generated input metadata.</summary>
+    /// <summary>
+    /// Gets or sets the source-generated input metadata.
+    /// </summary>
     [Parameter, EditorRequired] public JsonTypeInfo<TInput> InputType { get; set; } = default!;
 
-    /// <summary>Gets or sets the source-generated result metadata.</summary>
+    /// <summary>
+    /// Gets or sets the source-generated result metadata.
+    /// </summary>
     [Parameter, EditorRequired] public JsonTypeInfo<TResult> ResultType { get; set; } = default!;
 
-    /// <summary>Gets or sets whether this tool is available.</summary>
+    /// <summary>
+    /// Gets or sets whether this tool is available.
+    /// </summary>
     [Parameter] public bool Enabled { get; set; } = true;
 
-    /// <summary>Gets or sets a callback that notifies the owning component of state changes.</summary>
+    /// <summary>
+    /// Gets or sets a callback that notifies the owning component of state changes.
+    /// </summary>
     [Parameter] public EventCallback Completed { get; set; }
 
     protected override Task OnAfterRenderAsync(bool firstRender) =>

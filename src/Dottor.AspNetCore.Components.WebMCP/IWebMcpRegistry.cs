@@ -3,27 +3,41 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace Dottor.AspNetCore.Components.WebMCP;
 
-/// <summary>Registers and invokes tools in the current Blazor scope.</summary>
+/// <summary>
+/// Registers and invokes tools in the current Blazor scope.
+/// </summary>
 public interface IWebMcpRegistry
 {
-    /// <summary>Checks whether the connected document exposes the WebMCP registration API.</summary>
+    /// <summary>
+    /// Checks whether the connected document exposes the WebMCP registration API.
+    /// </summary>
     ValueTask<bool> IsSupportedAsync(CancellationToken cancellationToken = default);
 
-    /// <summary>Registers a tool. Dispose the returned lease to remove it.</summary>
+    /// <summary>
+    /// Registers a tool. Dispose the returned lease to remove it.
+    /// </summary>
     ValueTask<IAsyncDisposable> RegisterToolAsync(
         WebMcpToolDescriptor descriptor, WebMcpHandler handler, CancellationToken cancellationToken = default);
 
-    /// <summary>Lists the tools available in this scope, including for local invocation.</summary>
+    /// <summary>
+    /// Lists the tools available in this scope, including for local invocation.
+    /// </summary>
     IReadOnlyList<WebMcpToolDescriptor> GetTools();
 
-    /// <summary>Invokes a tool locally through the same handler used by the browser.</summary>
+    /// <summary>
+    /// Invokes a tool locally through the same handler used by the browser.
+    /// </summary>
     ValueTask<JsonElement> InvokeAsync(string name, JsonElement input, CancellationToken cancellationToken = default);
 }
 
-/// <summary>Provides strongly typed registration with explicit JSON metadata.</summary>
+/// <summary>
+/// Provides strongly typed registration with explicit JSON metadata.
+/// </summary>
 public static class WebMcpRegistryExtensions
 {
-    /// <summary>Registers a typed handler using caller-provided JSON metadata.</summary>
+    /// <summary>
+    /// Registers a typed handler using caller-provided JSON metadata.
+    /// </summary>
     public static ValueTask<IAsyncDisposable> RegisterToolAsync<TInput, TResult>(
         this IWebMcpRegistry registry, WebMcpToolDescriptor descriptor,
         Func<TInput, CancellationToken, ValueTask<TResult>> handler,
@@ -41,7 +55,9 @@ public static class WebMcpRegistryExtensions
         };
 }
 
-/// <summary>Indicates that a tool failed with a sanitized, agent-facing message.</summary>
+/// <summary>
+/// Indicates that a tool failed with a sanitized, agent-facing message.
+/// </summary>
 public sealed class WebMcpExecutionException : Exception
 {
     internal WebMcpExecutionException(string message) : base(message) { }

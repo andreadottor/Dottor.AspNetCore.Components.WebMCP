@@ -3,13 +3,19 @@ using Microsoft.AspNetCore.Components;
 
 namespace Dottor.AspNetCore.Components.WebMCP;
 
-/// <summary>Registers a parameterless Razor tool that returns JSON null.</summary>
+/// <summary>
+/// Registers a parameterless Razor tool that returns JSON null.
+/// </summary>
 public sealed class WebMcpAction : WebMcpToolComponentBase
 {
-    /// <summary>Gets or sets a parameterless void or Task handler.</summary>
+    /// <summary>
+    /// Gets or sets a parameterless void or Task handler.
+    /// </summary>
     [Parameter] public EventCallback Handler { get; set; }
 
-    /// <summary>Gets or sets a parameterless ValueTask handler.</summary>
+    /// <summary>
+    /// Gets or sets a parameterless ValueTask handler.
+    /// </summary>
     [Parameter] public Func<ValueTask>? ValueTaskHandler { get; set; }
 
     /// <inheritdoc />

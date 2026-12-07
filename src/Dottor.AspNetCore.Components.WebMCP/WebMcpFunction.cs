@@ -5,23 +5,37 @@ using Microsoft.AspNetCore.Components;
 
 namespace Dottor.AspNetCore.Components.WebMCP;
 
-/// <summary>Registers a parameterless Razor tool with a typed result.</summary>
-/// <typeparam name="TResult">The serialized result type.</typeparam>
+/// <summary>
+/// Registers a parameterless Razor tool with a typed result.
+/// </summary>
+/// <typeparam name="TResult">
+/// The serialized result type.
+/// </typeparam>
 public sealed class WebMcpFunction<TResult> : WebMcpToolComponentBase
 {
-    /// <summary>Gets or sets a synchronous handler.</summary>
+    /// <summary>
+    /// Gets or sets a synchronous handler.
+    /// </summary>
     [Parameter] public Func<TResult>? Handler { get; set; }
 
-    /// <summary>Gets or sets an asynchronous Task handler.</summary>
+    /// <summary>
+    /// Gets or sets an asynchronous Task handler.
+    /// </summary>
     [Parameter] public Func<Task<TResult>>? TaskHandler { get; set; }
 
-    /// <summary>Gets or sets an asynchronous ValueTask handler.</summary>
+    /// <summary>
+    /// Gets or sets an asynchronous ValueTask handler.
+    /// </summary>
     [Parameter] public Func<ValueTask<TResult>>? ValueTaskHandler { get; set; }
 
-    /// <summary>Gets or sets the source-generated JSON context for a complex result.</summary>
+    /// <summary>
+    /// Gets or sets the source-generated JSON context for a complex result.
+    /// </summary>
     [Parameter] public JsonSerializerContext? JsonContext { get; set; }
 
-    /// <summary>Gets or sets explicit source-generated result metadata.</summary>
+    /// <summary>
+    /// Gets or sets explicit source-generated result metadata.
+    /// </summary>
     [Parameter] public JsonTypeInfo<TResult>? ResultType { get; set; }
 
     /// <inheritdoc />

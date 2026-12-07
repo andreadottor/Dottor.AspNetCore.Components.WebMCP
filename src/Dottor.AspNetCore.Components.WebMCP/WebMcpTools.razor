@@ -7,10 +7,14 @@
     private IWebMcpComponent? cachedOwner;
     private IReadOnlyList<WebMcpToolBinding> bindings = [];
 
-    /// <summary>Gets or sets the component that owns the generated tools.</summary>
+    /// <summary>
+    /// Gets or sets the component that owns the generated tools.
+    /// </summary>
     [Parameter, EditorRequired] public IWebMcpComponent Owner { get; set; } = default!;
 
-    /// <summary>Gets or sets whether to register the component's tools.</summary>
+    /// <summary>
+    /// Gets or sets whether to register the component's tools.
+    /// </summary>
     [Parameter] public bool Enabled { get; set; } = true;
 
     protected override Task OnAfterRenderAsync(bool firstRender)
