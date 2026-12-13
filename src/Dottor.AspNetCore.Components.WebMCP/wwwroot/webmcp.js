@@ -7,10 +7,46 @@ export function isSupported() {
     return typeof document.modelContext?.registerTool === "function";
 }
 
+const updates = new Map();
+
+export function finishUpdate(id) {
+    const update = updates.get(id);
+    if (!update) return;
+
+    clearTimeout(update.timeout);
+    updates.delete(id);
+    update.resolve();
+}
+
+function beginUpdate(id) {
+    const context = document.modelContext;
+    if (typeof context.waitForToolsUntil !== "function") return;
+
+    let update = updates.get(id);
+    if (!update) {
+        const { promise, resolve } = Promise.withResolvers();
+        // Bound the lifetime of a batch if a server circuit disconnects before finishUpdate.
+        const timeout = setTimeout(() => finishUpdate(id), 10000);
+        update = { promise, resolve, timeout };
+        updates.set(id, update);
+        try {
+            context.waitForToolsUntil(promise);
+        } catch (error) {
+            finishUpdate(id);
+            console.warn("WebMCP readiness notification failed.", error.name);
+            return;
+        }
+    }
+
+    // Navigation can attach a new listener while the same batch is still registering tools.
+    document.dispatchEvent(new CustomEvent("webmcp:registrationstarted", { detail: update.promise }));
+}
+
 export async function register(id, name, description, schema, readOnlyHint, consequentialHint, bridge,
-    inputLimit, usesRemoteInterop) {
+    inputLimit, usesRemoteInterop, title, outputSchema, untrustedContentHint, debugging, batchId) {
     if (!isSupported()) return;
 
+    beginUpdate(batchId ?? id);
     const controller = new AbortController();
     const registration = { controller, bridge };
     registrations.set(id, registration);
@@ -20,7 +56,9 @@ export async function register(id, name, description, schema, readOnlyHint, cons
             name,
             description,
             inputSchema: JSON.parse(schema),
-            annotations: { readOnlyHint, consequentialHint },
+            ...(title != null && { title }),
+            ...(outputSchema != null && { outputSchema: JSON.parse(outputSchema) }),
+            annotations: { readOnlyHint, consequentialHint, untrustedContentHint, debugging },
             execute: async (input, { signal } = {}) => {
                 if (!registration.bridge || signal?.aborted) {
                     throw new DOMException("Tool execution was canceled.", "AbortError");
@@ -67,6 +105,8 @@ export async function register(id, name, description, schema, readOnlyHint, cons
     } catch (error) {
         remove(id);
         throw error;
+    } finally {
+        if (!batchId) finishUpdate(id);
     }
 }
 

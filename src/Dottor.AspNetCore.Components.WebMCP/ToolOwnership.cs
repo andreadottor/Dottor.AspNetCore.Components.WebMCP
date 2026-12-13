@@ -16,6 +16,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
 
     internal async Task UpdateAsync(IReadOnlyList<WebMcpToolBinding> bindings, object? owner = null)
     {
+        var batch = registry as WebMcpRegistry;
+        batch?.BeginUpdate();
         await gate.WaitAsync();
         try
         {
@@ -76,6 +78,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         finally
         {
             gate.Release();
+            if (batch is not null)
+                await batch.EndUpdateAsync();
         }
     }
 
@@ -103,6 +107,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
 
     public async ValueTask DisposeAsync()
     {
+        var batch = registry as WebMcpRegistry;
+        batch?.BeginUpdate();
         await gate.WaitAsync();
         try
         {
@@ -112,6 +118,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
         finally
         {
             gate.Release();
+            if (batch is not null)
+                await batch.EndUpdateAsync();
         }
     }
 

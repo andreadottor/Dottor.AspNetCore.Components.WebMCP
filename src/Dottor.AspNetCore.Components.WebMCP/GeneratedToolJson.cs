@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -27,6 +30,12 @@ public static class GeneratedToolJson
     /// Gets metadata for a supported scalar.
     /// </summary>
     public static JsonTypeInfo<T> Scalar<T>() => Metadata<T>(BuiltInJsonContext.Default);
+
+    private static readonly ConditionalWeakTable<JsonTypeInfo, string> ResultSchemas = new();
+
+    internal static string ResultSchema(JsonTypeInfo metadata) =>
+        ResultSchemas.GetValue(metadata, static type =>
+            type.GetJsonSchemaAsNode() is JsonObject schema ? schema.ToJsonString() : "{}");
 
     internal static JsonTypeInfo<T> Resolve<T>(JsonTypeInfo<T>? metadata, JsonSerializerContext? context) =>
         metadata ?? context?.GetTypeInfo(typeof(T)) as JsonTypeInfo<T> ?? Scalar<T>();

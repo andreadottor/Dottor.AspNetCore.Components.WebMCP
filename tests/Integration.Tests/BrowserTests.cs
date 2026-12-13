@@ -6,6 +6,93 @@ public sealed class BrowserTests
 {
     [BrowserFact("WEBMCP_TEST_URL")]
     [Trait("Browser", "Simulated")]
+    public async Task ReadinessCoversSuccessfulRegistration() => await CheckReadinessAsync(false);
+
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
+    public async Task ReadinessSettlesOnRegistrationFailure() => await CheckReadinessAsync(true);
+
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
+    public async Task NavigationDuringRegistrationJoinsThePendingBatch()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await browser.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            const names = [];
+            const waits = [];
+            Object.defineProperty(document, 'modelContext', {
+                value: {
+                    waitForToolsUntil(promise) {
+                        waits.push(promise.then(() => [...names]));
+                    },
+                    async registerTool(tool) {
+                        names.push(tool.name);
+                        if (names.length === 1) {
+                            const index = waits.length;
+                            history.pushState(history.state, "", "/pending");
+                            window.routeSnapshot = waits[index];
+                        }
+                    }
+                }
+            });
+            """);
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await page.WaitForFunctionAsync("() => !!window.routeSnapshot");
+        var snapshot = await page.EvaluateAsync<string[]>("window.routeSnapshot").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("get_current_count", snapshot);
+        Assert.Contains("search_products", snapshot);
+    }
+
+    private static async Task CheckReadinessAsync(bool fail)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await browser.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            const gate = Promise.withResolvers();
+            window.releaseRegistration = gate.resolve;
+            window.snapshots = [];
+            window.registered = new Map();
+            Object.defineProperty(document, 'modelContext', {
+                value: {
+                    waitForToolsUntil(promise) {
+                        if (!snapshots.length) window.startedInHead = document.body === null;
+                        snapshots.push(promise.then(() => [...registered.keys()]));
+                    },
+                    async registerTool(tool, { signal }) {
+                        if (tool.name === 'refresh_catalog') {
+                            window.blocked = true;
+                            if (await gate.promise) throw new Error('Rejected by browser');
+                        }
+                        registered.set(tool.name, tool);
+                        signal.addEventListener('abort', () => registered.delete(tool.name), { once: true });
+                    }
+                }
+            });
+            """);
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await page.WaitForFunctionAsync("window.blocked");
+        Assert.True(await page.EvaluateAsync<bool>("window.startedInHead"));
+        Assert.False(await page.EvaluateAsync<bool>("""
+            () => Promise.race([snapshots[0].then(() => true), new Promise(resolve => setTimeout(resolve, 0, false))])
+            """));
+        await page.EvaluateAsync("fail => releaseRegistration(fail)", fail);
+        var names = await page.EvaluateAsync<string[]>("snapshots[0]").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("get_current_count", names);
+        Assert.Contains("search_products", names);
+        Assert.Equal(!fail, names.Contains("refresh_catalog"));
+        var before = await page.EvaluateAsync<int>("snapshots.length");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
+        await page.WaitForFunctionAsync("count => snapshots.length > count", before);
+        var route = await page.EvaluateAsync<string[]>("index => snapshots[index]", before).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("increment_counter", route);
+        Assert.DoesNotContain("search_products", route);
+    }
+
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
     public async Task BrowserInteropUpdatesUiValidatesArgumentsAndRevokesToolsOnNavigation()
     {
         using var playwright = await Playwright.CreateAsync();
@@ -42,6 +129,13 @@ public sealed class BrowserTests
 
         await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
         await page.WaitForFunctionAsync("demoTools.has('increment_counter') && demoTools.has('reset_counter')");
+        Assert.True(await page.EvaluateAsync<bool>("""
+            () => {
+                const tool = demoTools.get('increment_counter');
+                return tool.title === 'Increment counter' && tool.outputSchema.type === 'integer'
+                    && !('outputSchema' in demoTools.get('reset_counter'));
+            }
+            """));
         var defaultAmount = await page.EvaluateAsync<int>("() => demoTools.get('increment_counter').execute({})");
         Assert.Equal(1, defaultAmount);
         await Assertions.Expect(page.GetByTestId("counter")).ToHaveTextAsync("1");
@@ -206,10 +300,26 @@ public sealed class BrowserTests
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await LaunchAsync(playwright, native: true);
         var page = await browser.NewPageAsync();
+        var chrome160 = Version.Parse(browser.Version).Major >= 160;
+        if (chrome160)
+        {
+            await page.AddInitScriptAsync("""
+                window.initialTools = new Promise(resolve => {
+                    document.addEventListener("webmcp:registrationstarted", async event => {
+                        await event.detail;
+                        resolve(await document.modelContext.getTools());
+                    }, { once: true });
+                });
+                """);
+        }
         await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
         Assert.True(await page.EvaluateAsync<bool>("typeof document.modelContext?.executeTool === 'function'"),
             $"The document WebMCP API is unavailable in Chromium {browser.Version}.");
-        var tool = await page.WaitForFunctionAsync("""
+        var tool = chrome160
+            ? await page.EvaluateHandleAsync("""
+                async () => (await initialTools).find(tool => tool.name === 'increment_counter')
+                """).WaitAsync(TimeSpan.FromSeconds(15))
+            : await page.WaitForFunctionAsync("""
             () => new Promise(resolve => {
                 const deadline = performance.now() + 10000;
                 async function find() {
@@ -220,6 +330,15 @@ public sealed class BrowserTests
                 find().catch(() => resolve(undefined));
             })
             """);
+        if (chrome160)
+        {
+            Assert.True(await page.EvaluateAsync<bool>("""
+                tool => !!tool && typeof document.modelContext.waitForToolsUntil === 'function'
+                    && tool.source === window && tool.inputSchema.type === 'object'
+                    && tool.title === 'Increment counter' && tool.outputSchema.type === 'integer'
+                    && JSON.stringify(tool) === '{}'
+                """, tool));
+        }
         var result = await page.EvaluateAsync<string>("""
             async tool => {
                 if (!tool) throw new Error("The native WebMCP registry did not expose increment_counter.");

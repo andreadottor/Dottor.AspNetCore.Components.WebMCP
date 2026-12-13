@@ -31,6 +31,24 @@ try
 }
 catch (WebMcpInputException) { }
 
+foreach (var name in new[] { "unknown_operation", "unknown_calculation" })
+{
+    var binding = bindings.Single(tool => tool.Descriptor.Name == name);
+    var value = await binding.Handler(GeneratedToolJson.ParseSchema("{}"), default);
+    using var output = JsonDocument.Parse(binding.Descriptor.OutputSchema!);
+    var shape = output.RootElement;
+    if (name == "unknown_calculation")
+    {
+        value = value.GetProperty("operation");
+        shape = shape.GetProperty("properties").GetProperty("operation");
+    }
+    Check(value.GetInt32() == 42 && !shape.TryGetProperty("enum", out _) &&
+        shape.GetProperty("type").GetString() == "integer" &&
+        shape.GetProperty("minimum").GetInt32() == byte.MinValue &&
+        shape.GetProperty("maximum").GetInt32() == byte.MaxValue,
+        $"The output schema for {name} must allow unnamed values of the underlying type.");
+}
+
 var calculate = bindings.Single(binding => binding.Descriptor.Name == "calculate");
 var product = await calculate.Handler(GeneratedToolJson.ParseSchema(
     """{"calculation":{"operation":1,"input":{"Values":[3,7]}}}"""), default);
@@ -129,6 +147,12 @@ static async Task VerifyRazorToolHandlersAndRenderingAsync()
 
     const string dtoInput = """{"operation":1,"input":{"Values":[3,7]}}""";
     using var dto = JsonDocument.Parse(registry.GetTools().Single(tool => tool.Name == "dto").InputSchema);
+    using var output = JsonDocument.Parse(registry.GetTools().Single(tool => tool.Name == "dto").OutputSchema!);
+    Check(output.RootElement.GetProperty("properties").TryGetProperty("operation", out _),
+        "The generated result schema lost the serialized property name.");
+    var advanced = registry.GetTools().Single(tool => tool.Name == "advanced");
+    Check(advanced.Title == "Advanced" && advanced.UntrustedContentHint && advanced.Debugging &&
+        advanced.OutputSchema!.Contains("Custom result", StringComparison.Ordinal), "Explicit tool metadata was lost.");
     var dtoProperties = dto.RootElement.GetProperty("properties");
     Check(dtoProperties.TryGetProperty("operation", out _) && dtoProperties.TryGetProperty("input", out _) &&
         !dtoProperties.TryGetProperty("Operation", out _), "DTO schema ignored source-generated JSON property names.");

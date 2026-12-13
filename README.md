@@ -12,17 +12,33 @@ WebMCP integration for Blazor, enabling AI agents to interact with web applicati
 
 WebMCP lets the active browser document expose named tools with JSON input schemas to agents. Blazor tools can read or mutate the same component state the user sees. A source generator emits descriptors, schemas and direct invokers at build time. Registration follows interactive rendering and component disposal. The library uses the page's browser API through a static JavaScript module. It needs no MCP server, tool endpoints or MCP transport.
 
-**Experimental browser API.** The library targets the 4 December 2026 WebMCP draft. API availability alone does not establish that an agent is connected. See [browser compatibility](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/browser-compatibility.md).
+**Experimental browser API.** This preview targets the [Chrome 160 WebMCP API](https://developer.chrome.com/docs/ai/webmcp/updates). API availability alone does not establish that an agent is connected. See [browser compatibility](https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP/blob/main/docs/browser-compatibility.md).
+
+| Compatibility | Preview |
+| --- | --- |
+| Target browser API | Chrome 160 |
+| Minimum browser | Feature detection via `document.modelContext.registerTool` |
+| Native browsers tested | Chrome for Testing 159 and 160 |
+| Tool readiness | Optional `waitForToolsUntil` on supporting browsers |
+| Blazor targets | .NET 10 and 11 |
 
 ## Installation
 
 The preview package can be built locally with `dotnet pack src/Dottor.AspNetCore.Components.WebMCP -c Release -o artifacts/packages`. Use the following command once the preview is available from a feed.
 
 ```bash
-dotnet add package Dottor.AspNetCore.Components.WebMCP --version 0.1.0-preview.1
+dotnet add package Dottor.AspNetCore.Components.WebMCP --version 0.1.0-preview.chrome.160.1
 ```
 
 Add `builder.Services.AddWebMcp();` to your app. Interactive WebAssembly and Auto apps that prerender must register the services in both server and client projects.
+
+Preview versions follow `major.minor.patch-preview.chrome.<api>.<revision>`. In `0.1.0-preview.chrome.160.1`, 160 identifies the target API and 1 is the preview revision. Earlier browsers can expose a subset of the API.
+
+To let supporting browsers wait for Blazor startup, load the optional script synchronously inside `<head>` after the base URL. Use it on routes that register tools. A route without registrations may delay discovery for up to ten seconds.
+
+```html
+<script src="_content/Dottor.AspNetCore.Components.WebMCP/webmcp-ready.js"></script>
+```
 
 ## Quick start
 

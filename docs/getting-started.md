@@ -2,6 +2,23 @@
 
 Install the package and call `builder.Services.AddWebMcp()`. Put tool declarations in an interactive component. Register the services in both the server and client projects when prerendering Interactive WebAssembly or Interactive Auto.
 
+## Registration metadata
+
+Set `Title` for a human-readable label. `ReadOnlyHint`, `ConsequentialHint`, `UntrustedContentHint` and `Debugging` default to false. Mark results containing unverified data with `UntrustedContentHint`. Reserve `Debugging` for developer tools. Enforce authorization and confirmation in the application regardless of hints.
+
+Typed Razor tools and typed registry handlers infer an output schema from the result's JSON metadata. The source generator infers one from the method's return type. Actions and methods without a result omit it by default. Set `OutputSchema` to a JSON object string to override inference or describe a manually registered tool. The registry checks the schema's JSON object shape. Consumers remain responsible for validating results against the schema.
+
+```csharp
+var descriptor = new WebMcpToolDescriptor("read_note", "Reads a shared note.", "{}", ReadOnlyHint: true)
+{
+    Title = "Read note",
+    OutputSchema = """{"type":"string"}""",
+    UntrustedContentHint = true
+};
+```
+
+See [browser compatibility](browser-compatibility.md#tool-readiness) for the optional startup script.
+
 ## Razor tools
 
 ```razor
@@ -145,8 +162,8 @@ The preview uses fixed limits. A configurable budget would need to coordinate th
 ## Release the preview
 
 1. Build on a clean checkout and run CI for .NET 10 and .NET 11.
-2. Run `dotnet pack src/Dottor.AspNetCore.Components.WebMCP -c Release -o artifacts/packages`, then `tests/verify-package.sh artifacts/packages 0.1.0-preview.1`.
+2. Run `dotnet pack src/Dottor.AspNetCore.Components.WebMCP -c Release -o artifacts/packages`, then `tests/verify-package.sh artifacts/packages 0.1.0-preview.chrome.160.1`.
 3. Configure NuGet Trusted Publishing for the repository, workflow `release.yml` and GitHub environment `nuget`. Set the environment variable `NUGET_USER` in GitHub as a repository or environment configuration variable containing the NuGet profile name.
-4. After release approval, publish a GitHub prerelease tagged `v0.1.0-preview.1`. The workflow verifies the tag against the package version and uses a short-lived NuGet credential to push the package and accompanying symbols.
+4. After release approval, publish a GitHub prerelease tagged `v0.1.0-preview.chrome.160.1`. The workflow verifies the tag against the package version and uses a short-lived NuGet credential to push the package and accompanying symbols.
 
 See the [NuGet Trusted Publishing guide](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing) for account policy and first-package setup.

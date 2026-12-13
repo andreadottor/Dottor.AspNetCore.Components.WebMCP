@@ -10,6 +10,43 @@ public sealed class RegistryTests
     private static readonly WebMcpToolDescriptor Descriptor = new("answer", "Returns the answer.", """{"type":"object"}""");
     private static readonly JsonElement Empty = GeneratedToolJson.ParseSchema("{}");
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"type":"integer","minimum":0}""")]
+    public async Task TypedRegistrationUsesResultMetadataUnlessOverridden(string? schema)
+    {
+        await using var container = Services(new Browser(true));
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+        await using var lease = await registry.RegisterToolAsync(Descriptor with { OutputSchema = schema },
+            (_, _) => ValueTask.FromResult(42), GeneratedToolJson.Scalar<JsonElement>(), GeneratedToolJson.Scalar<int>());
+
+        var registered = Assert.Single(registry.GetTools());
+        using var output = JsonDocument.Parse(registered.OutputSchema!);
+        Assert.Equal("integer", output.RootElement.GetProperty("type").GetString());
+        if (schema is not null)
+            Assert.Equal(schema, registered.OutputSchema);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("true")]
+    public async Task RejectsNonObjectOutputSchemasBeforeRegistration(string schema)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            registry.RegisterToolAsync(Descriptor with { OutputSchema = schema }, Answer).AsTask());
+
+        Assert.Equal("OutputSchema", error.ParamName);
+        Assert.Empty(browser.Registrations);
+        Assert.Empty(registry.GetTools());
+    }
+
     [Fact]
     public async Task UnsupportedBrowserStillExecutesLocalToolsAndDisposalRevokesThem()
     {
@@ -193,6 +230,43 @@ public sealed class RegistryTests
         Assert.Throws<ObjectDisposedException>(() => registration.Reference.Value);
         if (!disposeScope)
             Assert.Equal(42, (await registry.InvokeAsync("answer", Empty)).GetInt32());
+    }
+
+    [Theory]
+    [InlineData("dispose")]
+    [InlineData("replace")]
+    [InlineData("disable")]
+    public async Task ReadySnapshotWaitsForAllPreviousToolsToBeRemoved(string change)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        var registry = container.GetRequiredService<IWebMcpRegistry>();
+        var logger = Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance;
+        await using var previous = new ToolOwnership(registry, logger);
+        await using var next = new ToolOwnership(registry, logger);
+        var owner = new object();
+        await previous.UpdateAsync([
+            new(Descriptor with { Name = "first" }, Answer),
+            new(Descriptor with { Name = "second" }, Answer),
+            new(Descriptor with { Name = "third" }, Answer)
+        ], owner);
+        browser.ReadySnapshots.Clear();
+
+        // Queue the new tool between the first and second removals on the registry gate.
+        browser.PauseRemoval = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var removing = change switch
+        {
+            "dispose" => previous.DisposeAsync().AsTask(),
+            "replace" => previous.UpdateAsync([], new object()),
+            _ => previous.UpdateAsync([], owner)
+        };
+        await browser.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var registering = next.UpdateAsync([new(Descriptor, Answer)]);
+        browser.PauseRemoval.SetResult();
+        await Task.WhenAll(removing, registering).WaitAsync(TimeSpan.FromSeconds(5));
+
+        var snapshot = Assert.Single(browser.ReadySnapshots);
+        Assert.Equal(Assert.Single(browser.Registrations), Assert.Single(snapshot));
     }
 
     [Theory]
@@ -395,6 +469,7 @@ public sealed class RegistryTests
         public TaskCompletionSource? PauseRemoval { get; set; }
         public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public HashSet<string> Registrations { get; } = [];
+        public List<string[]> ReadySnapshots { get; } = [];
 
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
             Complete<T>(identifier, args, default);
@@ -436,6 +511,9 @@ public sealed class RegistryTests
                     return (T)(object)this;
                 case "isSupported":
                     return (T)(object)support;
+                case "finishUpdate":
+                    ReadySnapshots.Add(Registrations.ToArray());
+                    return default!;
                 case "register":
                     return default!;
                 case "remove":

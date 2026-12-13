@@ -42,8 +42,14 @@ public static class WebMcpRegistryExtensions
         this IWebMcpRegistry registry, WebMcpToolDescriptor descriptor,
         Func<TInput, CancellationToken, ValueTask<TResult>> handler,
         JsonTypeInfo<TInput> inputType, JsonTypeInfo<TResult> resultType,
-        CancellationToken cancellationToken = default) =>
-        registry.RegisterToolAsync(descriptor, Bind(handler, inputType, resultType), cancellationToken);
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(descriptor);
+        if (descriptor.OutputSchema is null)
+            descriptor = descriptor with { OutputSchema = GeneratedToolJson.ResultSchema(resultType) };
+
+        return registry.RegisterToolAsync(descriptor, Bind(handler, inputType, resultType), cancellationToken);
+    }
 
     internal static WebMcpHandler Bind<TInput, TResult>(
         Func<TInput, CancellationToken, ValueTask<TResult>> handler,

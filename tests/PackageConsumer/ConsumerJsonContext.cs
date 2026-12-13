@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Components;
 
 namespace PackageConsumer;
 
-internal enum Operation { Add, Multiply }
+internal enum Operation : byte { Add, Multiply }
 
 internal sealed record Operands(
     int[] Values,
@@ -15,5 +15,6 @@ internal sealed record Calculation(
     [property: JsonPropertyName("operation")] Operation Operation,
     [property: JsonPropertyName("input")] Operands Input);
 
+[JsonSerializable(typeof(Operation))]
 [JsonSerializable(typeof(Calculation))]
 internal sealed partial class ConsumerJsonContext : JsonSerializerContext;

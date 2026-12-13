@@ -85,6 +85,10 @@ public sealed class WebMcpInputTool<TInput, TResult> : WebMcpToolComponentBase
     }
 
     /// <inheritdoc />
+    protected override string? GetOutputSchema() =>
+        GeneratedToolJson.ResultSchema(GeneratedToolJson.Resolve(ResultType, JsonContext));
+
+    /// <inheritdoc />
     protected override string GetInputSchema()
     {
         ToolHandler.Validate(Handler, TaskHandler, ValueTaskHandler);

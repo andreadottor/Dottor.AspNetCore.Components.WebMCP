@@ -22,11 +22,13 @@
 <WebMcpInputTool TInput="Calculation" TResult="Calculation" Name="dto" Description="Echoes a calculation."
                  Handler="EchoCalculation" JsonContext="ConsumerJsonContext.Default" />
 <WebMcpTool TInput="Calculation" TResult="Calculation" Name="advanced" Description="Uses explicit registration."
+            Title="Advanced" OutputSchema="@ResultSchema" UntrustedContentHint="true" Debugging="true"
             InputSchema="@AdvancedSchema" InputType="ConsumerJsonContext.Default.Calculation"
             ResultType="ConsumerJsonContext.Default.Calculation" Handler="Advanced" Completed="OnCompleted" />
 <output>@displayed</output>
 
 @code {
+    private const string ResultSchema = """{"type":"object","title":"Custom result"}""";
     private const string AdvancedSchema = """{"type":"object","title":"Custom inputs"}""";
     private int displayed;
     private void Reset() => displayed = 0;
@@ -60,6 +62,14 @@
     [WebMcpTool]
     [Description("Echoes any JSON value.")]
     private JsonElement Echo(JsonElement value) => value;
+
+    [WebMcpTool("unknown_operation")]
+    [Description("Returns an unnamed operation value.")]
+    private Operation UnknownOperation() => (Operation)42;
+
+    [WebMcpTool("unknown_calculation")]
+    [Description("Returns a calculation with an unnamed operation.")]
+    private Calculation UnknownCalculation() => new(UnknownOperation(), new Operands([]));
 
     [WebMcpTool("calculate")]
     [Description("Calculates a result from nested operands.")]

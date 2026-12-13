@@ -3,7 +3,7 @@
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
     <IsPackable>true</IsPackable>
     <PackageId>Dottor.AspNetCore.Components.WebMCP</PackageId>
-    <Version>0.1.0-preview.1</Version>
+    <Version>0.1.0-preview.chrome.160.1</Version>
     <Authors>Andrea Dottor</Authors>
     <Description>WebMCP integration for Blazor with strongly typed, source-generated tools.</Description>
     <RepositoryUrl>https://github.com/andreadottor/Dottor.AspNetCore.Components.WebMCP</RepositoryUrl>
