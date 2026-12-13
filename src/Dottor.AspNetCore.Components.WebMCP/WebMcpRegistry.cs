@@ -19,6 +19,8 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
     private readonly ILogger<WebMcpRegistry> log = logger;
     private IJSObjectReference? module;
     private bool disposed;
+    private int pendingUpdates;
+    private readonly string batchId = Guid.NewGuid().ToString("N");
 
     public async ValueTask<bool> IsSupportedAsync(CancellationToken cancellationToken = default)
     {
@@ -41,6 +43,30 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         }
     }
 
+    // A render can enqueue several owners, each registering multiple tools through the same gate.
+    internal void BeginUpdate() => Interlocked.Increment(ref pendingUpdates);
+
+    internal async ValueTask EndUpdateAsync()
+    {
+        if (Interlocked.Decrement(ref pendingUpdates) != 0)
+            return;
+
+        await gate.WaitAsync();
+        try
+        {
+            if (!disposed && module is not null && Volatile.Read(ref pendingUpdates) == 0)
+                await module.InvokeVoidAsync("finishUpdate", batchId);
+        }
+        catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            LogFailure(log, exception.GetType().Name);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public async ValueTask<IAsyncDisposable> RegisterToolAsync(
         WebMcpToolDescriptor descriptor, WebMcpHandler handler, CancellationToken cancellationToken = default)
     {
@@ -49,9 +75,9 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         if (!IsValidName(descriptor.Name) || string.IsNullOrWhiteSpace(descriptor.Description))
             throw new ArgumentException("A valid name and description are required.", nameof(descriptor));
 
-        using var schema = JsonDocument.Parse(descriptor.InputSchema);
-        if (schema.RootElement.ValueKind != JsonValueKind.Object)
-            throw new ArgumentException("The input schema must be a JSON object.", nameof(descriptor));
+        ValidateSchema(descriptor.InputSchema, nameof(descriptor.InputSchema));
+        if (descriptor.OutputSchema is not null)
+            ValidateSchema(descriptor.OutputSchema, nameof(descriptor.OutputSchema));
 
         await gate.WaitAsync(cancellationToken);
         try
@@ -67,7 +93,9 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             {
                 object?[] arguments = [registration.Id, descriptor.Name, descriptor.Description,
                     descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference,
-                    MaxInputBytes, js is not IJSInProcessRuntime];
+                    MaxInputBytes, js is not IJSInProcessRuntime, descriptor.Title, descriptor.OutputSchema,
+                    descriptor.UntrustedContentHint, descriptor.Debugging,
+                    Volatile.Read(ref pendingUpdates) > 0 ? batchId : null];
                 if (cancellationToken.CanBeCanceled)
                     await adapter.InvokeVoidAsync("register", cancellationToken, arguments);
                 else
@@ -87,6 +115,13 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         {
             gate.Release();
         }
+    }
+
+    private static void ValidateSchema(string json, string name)
+    {
+        using var schema = JsonDocument.Parse(json);
+        if (schema.RootElement.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("The schema must be a JSON object.", name);
     }
 
     internal static bool IsValidName(string? name) =>

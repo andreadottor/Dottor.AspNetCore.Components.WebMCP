@@ -49,18 +49,36 @@ public abstract class WebMcpToolComponentBase : ComponentBase, IAsyncDisposable
     /// </summary>
     [Parameter] public bool ConsequentialHint { get; set; }
 
+    /// <summary>Gets or sets the optional display label.</summary>
+    [Parameter] public string? Title { get; set; }
+    /// <summary>Gets or sets the optional JSON Schema object describing the result.</summary>
+    [Parameter] public string? OutputSchema { get; set; }
+    /// <summary>Gets or sets whether the result can contain untrusted content.</summary>
+    [Parameter] public bool UntrustedContentHint { get; set; }
+    /// <summary>Gets or sets whether the tool is intended for developer tooling.</summary>
+    [Parameter] public bool Debugging { get; set; }
+
+    /// <summary>Gets the schema inferred from the result metadata, if available.</summary>
+    protected virtual string? GetOutputSchema() => null;
+
     /// <inheritdoc />
     protected override Task OnAfterRenderAsync(bool firstRender)
     {
         if (Enabled)
         {
             var schema = GetInputSchema();
+            var output = OutputSchema ?? GetOutputSchema();
             var descriptor = bindings.Length == 0 ? null : bindings[0].Descriptor;
             if (descriptor is null || descriptor.Name != Name || descriptor.Description != Description ||
                 descriptor.InputSchema != schema || descriptor.ReadOnlyHint != ReadOnlyHint ||
-                descriptor.ConsequentialHint != ConsequentialHint)
+                descriptor.ConsequentialHint != ConsequentialHint || descriptor.Title != Title ||
+                descriptor.OutputSchema != output || descriptor.UntrustedContentHint != UntrustedContentHint ||
+                descriptor.Debugging != Debugging)
             {
-                bindings = [new(new(Name, Description, schema, ReadOnlyHint, ConsequentialHint), ExecuteAsync)];
+                bindings = [new(new(Name, Description, schema, ReadOnlyHint, ConsequentialHint)
+                {
+                    Title = Title, OutputSchema = output, UntrustedContentHint = UntrustedContentHint, Debugging = Debugging
+                }, ExecuteAsync)];
             }
         }
 

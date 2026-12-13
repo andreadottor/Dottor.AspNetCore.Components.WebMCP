@@ -10,6 +10,43 @@ public sealed class RegistryTests
     private static readonly WebMcpToolDescriptor Descriptor = new("answer", "Returns the answer.", """{"type":"object"}""");
     private static readonly JsonElement Empty = GeneratedToolJson.ParseSchema("{}");
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("""{"type":"integer","minimum":0}""")]
+    public async Task TypedRegistrationUsesResultMetadataUnlessOverridden(string? schema)
+    {
+        await using var container = Services(new Browser(true));
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+        await using var lease = await registry.RegisterToolAsync(Descriptor with { OutputSchema = schema },
+            (_, _) => ValueTask.FromResult(42), GeneratedToolJson.Scalar<JsonElement>(), GeneratedToolJson.Scalar<int>());
+
+        var registered = Assert.Single(registry.GetTools());
+        using var output = JsonDocument.Parse(registered.OutputSchema!);
+        Assert.Equal("integer", output.RootElement.GetProperty("type").GetString());
+        if (schema is not null)
+            Assert.Equal(schema, registered.OutputSchema);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("true")]
+    public async Task RejectsNonObjectOutputSchemasBeforeRegistration(string schema)
+    {
+        var browser = new Browser(true);
+        await using var container = Services(browser);
+        await using var scope = container.CreateAsyncScope();
+        var registry = scope.ServiceProvider.GetRequiredService<IWebMcpRegistry>();
+
+        var error = await Assert.ThrowsAsync<ArgumentException>(() =>
+            registry.RegisterToolAsync(Descriptor with { OutputSchema = schema }, Answer).AsTask());
+
+        Assert.Equal("OutputSchema", error.ParamName);
+        Assert.Empty(browser.Registrations);
+        Assert.Empty(registry.GetTools());
+    }
+
     [Fact]
     public async Task UnsupportedBrowserStillExecutesLocalToolsAndDisposalRevokesThem()
     {
@@ -436,6 +473,7 @@ public sealed class RegistryTests
                     return (T)(object)this;
                 case "isSupported":
                     return (T)(object)support;
+                case "finishUpdate":
                 case "register":
                     return default!;
                 case "remove":

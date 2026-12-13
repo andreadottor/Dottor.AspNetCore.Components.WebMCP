@@ -47,9 +47,26 @@
     /// </summary>
     [Parameter] public EventCallback Completed { get; set; }
 
+    /// <summary>Gets or sets the optional display label.</summary>
+    [Parameter] public string? Title { get; set; }
+    /// <summary>Gets or sets the optional JSON Schema object describing the result.</summary>
+    [Parameter] public string? OutputSchema { get; set; }
+    /// <summary>Gets or sets whether the result can contain untrusted content.</summary>
+    [Parameter] public bool UntrustedContentHint { get; set; }
+    /// <summary>Gets or sets whether the tool is intended for developer tooling.</summary>
+    [Parameter] public bool Debugging { get; set; }
+    /// <summary>Gets or sets whether the tool only reads application state.</summary>
+    [Parameter] public bool ReadOnlyHint { get; set; }
+    /// <summary>Gets or sets whether the tool performs consequential actions.</summary>
+    [Parameter] public bool ConsequentialHint { get; set; }
+
     protected override Task OnAfterRenderAsync(bool firstRender) =>
         (ownership ??= new ToolOwnership(Registry, Logger)).UpdateAsync(Enabled
-            ? [new(new(Name, Description, InputSchema), ExecuteAsync)]
+            ? [new(new(Name, Description, InputSchema, ReadOnlyHint, ConsequentialHint)
+            {
+                Title = Title, OutputSchema = OutputSchema ?? GeneratedToolJson.ResultSchema(ResultType),
+                UntrustedContentHint = UntrustedContentHint, Debugging = Debugging
+            }, ExecuteAsync)]
             : []);
 
     private async ValueTask<System.Text.Json.JsonElement> ExecuteAsync(

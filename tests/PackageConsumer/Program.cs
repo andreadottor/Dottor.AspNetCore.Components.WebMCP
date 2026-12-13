@@ -129,6 +129,12 @@ static async Task VerifyRazorToolHandlersAndRenderingAsync()
 
     const string dtoInput = """{"operation":1,"input":{"Values":[3,7]}}""";
     using var dto = JsonDocument.Parse(registry.GetTools().Single(tool => tool.Name == "dto").InputSchema);
+    using var output = JsonDocument.Parse(registry.GetTools().Single(tool => tool.Name == "dto").OutputSchema!);
+    Check(output.RootElement.GetProperty("properties").TryGetProperty("operation", out _),
+        "The generated result schema lost the serialized property name.");
+    var advanced = registry.GetTools().Single(tool => tool.Name == "advanced");
+    Check(advanced.Title == "Advanced" && advanced.UntrustedContentHint && advanced.Debugging &&
+        advanced.OutputSchema!.Contains("Custom result", StringComparison.Ordinal), "Explicit tool metadata was lost.");
     var dtoProperties = dto.RootElement.GetProperty("properties");
     Check(dtoProperties.TryGetProperty("operation", out _) && dtoProperties.TryGetProperty("input", out _) &&
         !dtoProperties.TryGetProperty("Operation", out _), "DTO schema ignored source-generated JSON property names.");

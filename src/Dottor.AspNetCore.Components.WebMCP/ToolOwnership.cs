@@ -28,6 +28,7 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
                 currentOwner = owner;
             }
 
+            WebMcpRegistry? batch = null;
             try
             {
                 desired.Clear();
@@ -53,6 +54,12 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
                     if (leases.ContainsKey(descriptor))
                         continue;
 
+                    if (batch is null && registry is WebMcpRegistry browserRegistry)
+                    {
+                        batch = browserRegistry;
+                        batch.BeginUpdate();
+                    }
+
                     leases.Add(descriptor, await registry.RegisterToolAsync(descriptor, binding.Handler));
                     added.Add(descriptor);
                 }
@@ -71,6 +78,8 @@ internal sealed partial class ToolOwnership(IWebMcpRegistry registry, ILogger lo
             finally
             {
                 added.Clear();
+                if (batch is not null)
+                    await batch.EndUpdateAsync();
             }
         }
         finally

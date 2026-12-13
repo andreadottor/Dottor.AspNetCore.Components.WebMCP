@@ -39,6 +39,10 @@ public sealed class WebMcpFunction<TResult> : WebMcpToolComponentBase
     [Parameter] public JsonTypeInfo<TResult>? ResultType { get; set; }
 
     /// <inheritdoc />
+    protected override string? GetOutputSchema() =>
+        GeneratedToolJson.ResultSchema(GeneratedToolJson.Resolve(ResultType, JsonContext));
+
+    /// <inheritdoc />
     protected override string GetInputSchema()
     {
         ToolHandler.Validate(Handler, TaskHandler, ValueTaskHandler);

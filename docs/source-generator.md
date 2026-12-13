@@ -2,6 +2,15 @@
 
 Add `[WebMcpTool]` (short for `[WebMcpToolAttribute]`) to an instance method in a top-level, non-generic partial Blazor component. Mount `WebMcpTools` in the component. The generator adds `IWebMcpComponent`, static descriptors and direct calls with private access. With SDK 11, this works from either Razor `@code` or a partial code-behind class on both runtime targets. Use `DescriptionAttribute` on methods, arguments and supported DTO properties. Implicit names use snake case.
 
+For supported return types the generated descriptor includes `OutputSchema`, unwrapping `Task<T>` and `ValueTask<T>` and preserving nullable results. Use the attribute to supply an explicit schema or descriptive metadata.
+
+```csharp
+[WebMcpToolAttribute("inspect_log", Title = "Inspect log", ReadOnlyHint = true,
+    Debugging = true, UntrustedContentHint = true)]
+[Description("Reads the latest diagnostic message.")]
+private string InspectLog() => latestMessage;
+```
+
 SDK 10 Razor emits `@code` methods in a separate generator output that the WebMCP generator cannot inspect. A tool declared there can leave `Owner="this"` with CS1503 because the owner interface was never generated. For an SDK 10 build, put attributed methods in a partial `.razor.cs` class and explicitly derive that class from `ComponentBase` or a subclass visible to the C# compilation. Put `[WebMcpJsonContext]` on that partial declaration when supplying complex metadata. The standalone Razor tool components work with SDK 10.
 
 ```mermaid

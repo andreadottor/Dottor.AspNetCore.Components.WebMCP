@@ -1,5 +1,5 @@
 <WebMcpAction Name="reset_counter" Description="Sets the counter to zero." Handler="Reset" />
-<WebMcpInputTool TInput="int" TResult="int" Name="increment_counter" Description="Increments the current counter."
+<WebMcpInputTool TInput="int" TResult="int" Name="increment_counter" Title="Increment counter" Description="Increments the current counter."
                  ParameterName="amount" ParameterDescription="Amount to add." DefaultValue="1" Handler="Increment" />
 <WebMcpTools Owner="this" />
 
@@ -24,7 +24,7 @@
 
     private void Reset() => count = 0;
 
-    [WebMcpToolAttribute("get_current_count", ReadOnlyHint = true)]
+    [WebMcpToolAttribute("get_current_count", Title = "Current count", ReadOnlyHint = true)]
     [Description("Reads the current counter.")]
     private int Read() => count;
 }

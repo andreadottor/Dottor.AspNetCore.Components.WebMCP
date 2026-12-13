@@ -22,7 +22,17 @@ namespace Dottor.AspNetCore.Components.WebMCP;
 /// </param>
 public sealed record WebMcpToolDescriptor(
     string Name, string Description, string InputSchema,
-    bool ReadOnlyHint = false, bool ConsequentialHint = false);
+    bool ReadOnlyHint = false, bool ConsequentialHint = false)
+{
+    /// <summary>Gets the optional display label.</summary>
+    public string? Title { get; init; }
+    /// <summary>Gets the optional JSON Schema object describing the result.</summary>
+    public string? OutputSchema { get; init; }
+    /// <summary>Gets whether the result can contain untrusted content.</summary>
+    public bool UntrustedContentHint { get; init; }
+    /// <summary>Gets whether the tool is intended for developer tooling.</summary>
+    public bool Debugging { get; init; }
+}
 
 /// <summary>
 /// Marks an instance method as a source-generated tool.
@@ -45,6 +55,14 @@ public sealed class WebMcpToolAttribute(string? name = null) : Attribute
     /// Gets or sets the consequential action hint.
     /// </summary>
     public bool ConsequentialHint { get; set; }
+    /// <summary>Gets or sets the optional display label.</summary>
+    public string? Title { get; set; }
+    /// <summary>Gets or sets the optional JSON Schema object describing the result.</summary>
+    public string? OutputSchema { get; set; }
+    /// <summary>Gets or sets whether the result can contain untrusted content.</summary>
+    public bool UntrustedContentHint { get; set; }
+    /// <summary>Gets or sets whether the tool is intended for developer tooling.</summary>
+    public bool Debugging { get; set; }
     /// <summary>Gets or sets the name of an instance bool property or parameterless bool method
     /// that controls whether the tool is advertised after each interactive render.</summary>
     public string? EnabledWhen { get; set; }

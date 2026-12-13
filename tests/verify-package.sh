@@ -2,7 +2,7 @@
 set -euo pipefail
 
 feed="$(realpath "${1:?Supply the local package directory}")"
-version="${2:-0.1.0-preview.1}"
+version="${2:-0.1.0-preview.chrome.160.1}"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 package="Dottor.AspNetCore.Components.WebMCP"
 temporary="$(mktemp -d)"
@@ -21,7 +21,7 @@ with zipfile.ZipFile(pathlib.Path(feed) / f"{name}.{version}.nupkg") as package:
         f"lib/net10.0/{name}.dll", f"lib/net11.0/{name}.dll",
         f"lib/net10.0/{name}.xml", f"lib/net11.0/{name}.xml",
         f"analyzers/dotnet/cs/{name}.Generators.dll",
-        "staticwebassets/webmcp.js", "README.md",
+        "staticwebassets/webmcp.js", "staticwebassets/webmcp-ready.js", "README.md",
     }
     assert expected <= entries, expected - entries
     nuspec = ET.fromstring(package.read(f"{name}.nuspec"))

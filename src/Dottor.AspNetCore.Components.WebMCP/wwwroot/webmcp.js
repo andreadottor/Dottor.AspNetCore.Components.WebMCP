@@ -7,10 +7,38 @@ export function isSupported() {
     return typeof document.modelContext?.registerTool === "function";
 }
 
+const updates = new Map();
+
+export function finishUpdate(id) {
+    updates.get(id)?.();
+}
+
+function beginUpdate(id) {
+    const context = document.modelContext;
+    if (typeof context.waitForToolsUntil !== "function" || updates.has(id)) return;
+
+    const { promise, resolve } = Promise.withResolvers();
+    // Bound the lifetime of a batch if a server circuit disconnects before finishUpdate.
+    const timeout = setTimeout(() => finishUpdate(id), 10000);
+    updates.set(id, () => {
+        clearTimeout(timeout);
+        updates.delete(id);
+        resolve();
+    });
+    try {
+        context.waitForToolsUntil(promise);
+        document.dispatchEvent(new CustomEvent("webmcp:registrationstarted", { detail: promise }));
+    } catch (error) {
+        finishUpdate(id);
+        console.warn("WebMCP readiness notification failed.", error.name);
+    }
+}
+
 export async function register(id, name, description, schema, readOnlyHint, consequentialHint, bridge,
-    inputLimit, usesRemoteInterop) {
+    inputLimit, usesRemoteInterop, title, outputSchema, untrustedContentHint, debugging, batchId) {
     if (!isSupported()) return;
 
+    beginUpdate(batchId ?? id);
     const controller = new AbortController();
     const registration = { controller, bridge };
     registrations.set(id, registration);
@@ -20,7 +48,9 @@ export async function register(id, name, description, schema, readOnlyHint, cons
             name,
             description,
             inputSchema: JSON.parse(schema),
-            annotations: { readOnlyHint, consequentialHint },
+            ...(title != null && { title }),
+            ...(outputSchema != null && { outputSchema: JSON.parse(outputSchema) }),
+            annotations: { readOnlyHint, consequentialHint, untrustedContentHint, debugging },
             execute: async (input, { signal } = {}) => {
                 if (!registration.bridge || signal?.aborted) {
                     throw new DOMException("Tool execution was canceled.", "AbortError");
@@ -67,6 +97,8 @@ export async function register(id, name, description, schema, readOnlyHint, cons
     } catch (error) {
         remove(id);
         throw error;
+    } finally {
+        if (!batchId) finishUpdate(id);
     }
 }
 

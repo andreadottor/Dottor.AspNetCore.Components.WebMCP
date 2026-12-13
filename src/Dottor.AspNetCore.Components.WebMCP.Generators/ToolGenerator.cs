@@ -109,7 +109,7 @@ public sealed class ToolGenerator : IIncrementalGenerator
         }
 
         string? availability = null;
-        if (configuration.NamedArguments.FirstOrDefault(pair => pair.Key == "EnabledWhen").Value.Value is string memberName)
+        if (Text(configuration, "EnabledWhen") is string memberName)
         {
             availability = AvailabilityExpression(component, memberName);
             if (availability is null)
@@ -185,9 +185,11 @@ public sealed class ToolGenerator : IIncrementalGenerator
         var hasResult = !method.ReturnsVoid && (!asynchronous || ((INamedTypeSymbol)returns).Arity == 1);
         var resultType = asynchronous && hasResult ? ((INamedTypeSymbol)returns).TypeArguments[0] : returns;
         string? resultMetadata = null;
+        string? resultSchema = null;
         if (hasResult)
         {
-            if (Schema(resultType, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default)) is null)
+            resultSchema = Schema(resultType, new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default));
+            if (resultSchema is null)
             {
                 Report(report, "003", "Unsupported result type", "Return a supported JSON type, Task or ValueTask.", method);
                 return null;
@@ -199,7 +201,9 @@ public sealed class ToolGenerator : IIncrementalGenerator
         }
 
         return new Tool(method, name, description!, ObjectSchema(properties, required), arguments,
-            asynchronous, resultMetadata, Hint(configuration, "ReadOnlyHint"), Hint(configuration, "ConsequentialHint"), availability);
+            asynchronous, resultMetadata, Hint(configuration, "ReadOnlyHint"), Hint(configuration, "ConsequentialHint"), availability,
+            Text(configuration, "Title"), Text(configuration, "OutputSchema") ?? resultSchema,
+            Hint(configuration, "UntrustedContentHint"), Hint(configuration, "Debugging"));
     }
 
     private static void Write(SourceProductionContext output, INamedTypeSymbol component, Tool[] tools)
@@ -235,7 +239,14 @@ public sealed class ToolGenerator : IIncrementalGenerator
             var tool = tools[index];
             source.AppendLine();
             source.AppendLine($"    private static readonly {Api}WebMcpToolDescriptor __webMcpDescriptor{index} =");
-            source.AppendLine($"        new({Literal(tool.Name)}, {Literal(tool.Description)}, {Literal(tool.Schema)}, {Boolean(tool.ReadOnly)}, {Boolean(tool.Consequential)});");
+            source.AppendLine($"        new({Literal(tool.Name)}, {Literal(tool.Description)}, {Literal(tool.Schema)}, {Boolean(tool.ReadOnly)}, {Boolean(tool.Consequential)})");
+            source.AppendLine("        {");
+            if (tool.Title is not null)
+                source.AppendLine($"            Title = {Literal(tool.Title)},");
+            if (tool.OutputSchema is not null)
+                source.AppendLine($"            OutputSchema = {Literal(tool.OutputSchema)},");
+            source.AppendLine($"            UntrustedContentHint = {Boolean(tool.UntrustedContent)}, Debugging = {Boolean(tool.Debugging)}");
+            source.AppendLine("        };");
             source.AppendLine($"    private static readonly {Json}JsonElement __webMcpSchema{index} = {Api}GeneratedToolJson.ParseSchema(__webMcpDescriptor{index}.InputSchema);");
             source.AppendLine();
             source.AppendLine($"    private async global::System.Threading.Tasks.ValueTask<{Json}JsonElement> __ExecuteWebMcp{index}({Json}JsonElement input, global::System.Threading.CancellationToken token)");
@@ -566,6 +577,8 @@ public sealed class ToolGenerator : IIncrementalGenerator
 
     private static bool IsNameCharacter(char ch) =>
         ch is >= 'a' and <= 'z' or >= 'A' and <= 'Z' or >= '0' and <= '9' or '_' or '-' or '.';
+    private static string? Text(AttributeData attribute, string key) =>
+        attribute.NamedArguments.FirstOrDefault(pair => pair.Key == key).Value.Value as string;
     private static bool Hint(AttributeData attribute, string key) =>
         attribute.NamedArguments.Any(pair => pair.Key == key && pair.Value.Value is true);
     private static bool IsJsonElement(ITypeSymbol type) => type.ToDisplayString() == "System.Text.Json.JsonElement";
@@ -615,7 +628,9 @@ public sealed class ToolGenerator : IIncrementalGenerator
             return first.Name == second.Name && first.Description == second.Description && first.Schema == second.Schema &&
                 first.Asynchronous == second.Asynchronous && first.ResultMetadata == second.ResultMetadata &&
                 first.ReadOnly == second.ReadOnly && first.Consequential == second.Consequential &&
-                first.Availability == second.Availability &&
+                first.Availability == second.Availability && first.Title == second.Title &&
+                first.OutputSchema == second.OutputSchema && first.UntrustedContent == second.UntrustedContent &&
+                first.Debugging == second.Debugging &&
                 first.Arguments.SequenceEqual(second.Arguments);
         }
 
@@ -626,7 +641,8 @@ public sealed class ToolGenerator : IIncrementalGenerator
     }
 
     private sealed class Tool(IMethodSymbol method, string name, string description, string schema, List<string> arguments,
-        bool asynchronous, string? resultMetadata, bool readOnly, bool consequential, string? availability)
+        bool asynchronous, string? resultMetadata, bool readOnly, bool consequential, string? availability,
+        string? title, string? outputSchema, bool untrustedContent, bool debugging)
     {
         internal IMethodSymbol Method { get; } = method;
         internal string Name { get; } = name;
@@ -638,5 +654,9 @@ public sealed class ToolGenerator : IIncrementalGenerator
         internal bool ReadOnly { get; } = readOnly;
         internal bool Consequential { get; } = consequential;
         internal string? Availability { get; } = availability;
+        internal string? Title { get; } = title;
+        internal string? OutputSchema { get; } = outputSchema;
+        internal bool UntrustedContent { get; } = untrustedContent;
+        internal bool Debugging { get; } = debugging;
     }
 }

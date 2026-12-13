@@ -38,7 +38,8 @@ public sealed class ToolGeneratorTests
                 return required + amount + (extra ?? 0);
             }
 
-            [WebMcpToolAttribute("current_text", ReadOnlyHint = true)]
+            [WebMcpToolAttribute("current_text", ReadOnlyHint = true, Title = "Current text",
+                UntrustedContentHint = true, Debugging = true)]
             [Description("Echoes optional text")]
             public string? GetText(string? text) => text;
 
@@ -70,6 +71,14 @@ public sealed class ToolGeneratorTests
             var component = (IWebMcpComponent)type.GetField("Instance", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
             var bindings = component.GetWebMcpTools();
             var add = Assert.Single(bindings, binding => binding.Descriptor.Name == "add_async");
+            using var output = JsonDocument.Parse(add.Descriptor.OutputSchema!);
+            Assert.Equal("integer", output.RootElement.GetProperty("type").GetString());
+            var echo = Assert.Single(bindings, binding => binding.Descriptor.Name == "current_text").Descriptor;
+            Assert.Equal("Current text", echo.Title);
+            Assert.True(echo.UntrustedContentHint);
+            Assert.True(echo.Debugging);
+            using var nullable = JsonDocument.Parse(echo.OutputSchema!);
+            Assert.Equal("null", nullable.RootElement.GetProperty("anyOf")[1].GetProperty("type").GetString());
             using var schema = JsonDocument.Parse(add.Descriptor.InputSchema);
             Assert.Equal(3, schema.RootElement.GetProperty("properties").GetProperty("amount").GetProperty("default").GetInt32());
             Assert.Equal("required", Assert.Single(schema.RootElement.GetProperty("required").EnumerateArray()).GetString());
@@ -101,6 +110,16 @@ public sealed class ToolGeneratorTests
         {
             loadContext.Unload();
         }
+    }
+
+    [Fact]
+    public void ExplicitOutputSchemaReplacesTheInferredResult()
+    {
+        var source = Source.Replace("[WebMcpToolAttribute]", """[WebMcpToolAttribute(OutputSchema = "{}")]""",
+            StringComparison.Ordinal);
+        var result = CreateDriver().RunGenerators(Compilation(source)).GetRunResult();
+        Assert.Empty(result.Diagnostics);
+        Assert.Contains("OutputSchema = \"{}\"", Assert.Single(result.GeneratedTrees).ToString());
     }
 
     [Fact]
