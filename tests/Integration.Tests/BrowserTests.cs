@@ -12,6 +12,39 @@ public sealed class BrowserTests
     [Trait("Browser", "Simulated")]
     public async Task ReadinessSettlesOnRegistrationFailure() => await CheckReadinessAsync(true);
 
+    [BrowserFact("WEBMCP_TEST_URL")]
+    [Trait("Browser", "Simulated")]
+    public async Task NavigationDuringRegistrationJoinsThePendingBatch()
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright);
+        var page = await browser.NewPageAsync();
+        await page.AddInitScriptAsync("""
+            const names = [];
+            const waits = [];
+            Object.defineProperty(document, 'modelContext', {
+                value: {
+                    waitForToolsUntil(promise) {
+                        waits.push(promise.then(() => [...names]));
+                    },
+                    async registerTool(tool) {
+                        names.push(tool.name);
+                        if (names.length === 1) {
+                            const index = waits.length;
+                            history.pushState(history.state, "", "/pending");
+                            window.routeSnapshot = waits[index];
+                        }
+                    }
+                }
+            });
+            """);
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await page.WaitForFunctionAsync("() => !!window.routeSnapshot");
+        var snapshot = await page.EvaluateAsync<string[]>("window.routeSnapshot").WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Contains("get_current_count", snapshot);
+        Assert.Contains("search_products", snapshot);
+    }
+
     private static async Task CheckReadinessAsync(bool fail)
     {
         using var playwright = await Playwright.CreateAsync();

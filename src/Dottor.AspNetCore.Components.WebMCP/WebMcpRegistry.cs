@@ -20,7 +20,7 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
     private IJSObjectReference? module;
     private bool disposed;
     private int pendingUpdates;
-    private readonly string batchId = Guid.NewGuid().ToString("N");
+    private string? batchId;
 
     public async ValueTask<bool> IsSupportedAsync(CancellationToken cancellationToken = default)
     {
@@ -43,7 +43,8 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         }
     }
 
-    // A render can enqueue several owners, each registering multiple tools through the same gate.
+    // Removals from the previous route can overlap registrations from the new one.
+    // Count both, but only finish a browser batch if a registration actually started one.
     internal void BeginUpdate() => Interlocked.Increment(ref pendingUpdates);
 
     internal async ValueTask EndUpdateAsync()
@@ -54,8 +55,12 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
         await gate.WaitAsync();
         try
         {
-            if (!disposed && module is not null && Volatile.Read(ref pendingUpdates) == 0)
-                await module.InvokeVoidAsync("finishUpdate", batchId);
+            if (Volatile.Read(ref pendingUpdates) == 0 && batchId is { } id)
+            {
+                batchId = null;
+                if (!disposed && module is not null)
+                    await module.InvokeVoidAsync("finishUpdate", id);
+            }
         }
         catch (Exception exception) when (exception is JSException or JSDisconnectedException or OperationCanceledException)
         {
@@ -91,11 +96,13 @@ internal sealed partial class WebMcpRegistry(IJSRuntime js, ILogger<WebMcpRegist
             var registration = new Registration(this, descriptor, handler);
             try
             {
+                if (Volatile.Read(ref pendingUpdates) > 0)
+                    batchId ??= registration.Id;
+
                 object?[] arguments = [registration.Id, descriptor.Name, descriptor.Description,
                     descriptor.InputSchema, descriptor.ReadOnlyHint, descriptor.ConsequentialHint, registration.Reference,
                     MaxInputBytes, js is not IJSInProcessRuntime, descriptor.Title, descriptor.OutputSchema,
-                    descriptor.UntrustedContentHint, descriptor.Debugging,
-                    Volatile.Read(ref pendingUpdates) > 0 ? batchId : null];
+                    descriptor.UntrustedContentHint, descriptor.Debugging, batchId];
                 if (cancellationToken.CanBeCanceled)
                     await adapter.InvokeVoidAsync("register", cancellationToken, arguments);
                 else

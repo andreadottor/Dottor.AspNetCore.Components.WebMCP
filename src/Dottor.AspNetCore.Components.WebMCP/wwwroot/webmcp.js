@@ -10,28 +10,36 @@ export function isSupported() {
 const updates = new Map();
 
 export function finishUpdate(id) {
-    updates.get(id)?.();
+    const update = updates.get(id);
+    if (!update) return;
+
+    clearTimeout(update.timeout);
+    updates.delete(id);
+    update.resolve();
 }
 
 function beginUpdate(id) {
     const context = document.modelContext;
-    if (typeof context.waitForToolsUntil !== "function" || updates.has(id)) return;
+    if (typeof context.waitForToolsUntil !== "function") return;
 
-    const { promise, resolve } = Promise.withResolvers();
-    // Bound the lifetime of a batch if a server circuit disconnects before finishUpdate.
-    const timeout = setTimeout(() => finishUpdate(id), 10000);
-    updates.set(id, () => {
-        clearTimeout(timeout);
-        updates.delete(id);
-        resolve();
-    });
-    try {
-        context.waitForToolsUntil(promise);
-        document.dispatchEvent(new CustomEvent("webmcp:registrationstarted", { detail: promise }));
-    } catch (error) {
-        finishUpdate(id);
-        console.warn("WebMCP readiness notification failed.", error.name);
+    let update = updates.get(id);
+    if (!update) {
+        const { promise, resolve } = Promise.withResolvers();
+        // Bound the lifetime of a batch if a server circuit disconnects before finishUpdate.
+        const timeout = setTimeout(() => finishUpdate(id), 10000);
+        update = { promise, resolve, timeout };
+        updates.set(id, update);
+        try {
+            context.waitForToolsUntil(promise);
+        } catch (error) {
+            finishUpdate(id);
+            console.warn("WebMCP readiness notification failed.", error.name);
+            return;
+        }
     }
+
+    // Navigation can attach a new listener while the same batch is still registering tools.
+    document.dispatchEvent(new CustomEvent("webmcp:registrationstarted", { detail: update.promise }));
 }
 
 export async function register(id, name, description, schema, readOnlyHint, consequentialHint, bridge,

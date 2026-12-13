@@ -8,7 +8,7 @@ The declarative browser API exposes HTML forms using attributes such as `toolnam
 
 ## Tool readiness
 
-The adapter calls `document.modelContext.waitForToolsUntil` when available. It groups overlapping Razor registrations from the same registry, including tools registered sequentially by a single owner. The promise settles after the last update, including failed registrations. Direct registrations outside an update each get their own promise. Older implementations continue to use `registerTool`.
+The adapter calls `document.modelContext.waitForToolsUntil` when available. It groups overlapping Razor registrations from the same registry, including tools registered sequentially by a single owner. The promise settles after overlapping updates finish, including failed registrations and removals from the previous route. A navigation that joins an active batch waits on the same promise. Direct registrations outside an update each get their own promise. Older implementations continue to use `registerTool`.
 
 For earlier discovery on pages with tools, add the following script after `<base>` in the host document's `<head>`. Keep the script synchronous so it runs before the first interactive render.
 
