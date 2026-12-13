@@ -63,6 +63,14 @@
     [Description("Echoes any JSON value.")]
     private JsonElement Echo(JsonElement value) => value;
 
+    [WebMcpTool("unknown_operation")]
+    [Description("Returns an unnamed operation value.")]
+    private Operation UnknownOperation() => (Operation)42;
+
+    [WebMcpTool("unknown_calculation")]
+    [Description("Returns a calculation with an unnamed operation.")]
+    private Calculation UnknownCalculation() => new(UnknownOperation(), new Operands([]));
+
     [WebMcpTool("calculate")]
     [Description("Calculates a result from nested operands.")]
     private ValueTask<int> Calculate(Calculation calculation, CancellationToken token)

@@ -5,7 +5,7 @@
 | String and Boolean | JSON string and boolean |
 | Integer types through 64 bits, Single, Double and Decimal | JSON number. JavaScript numbers have limited integer precision. |
 | Guid, DateTime, DateTimeOffset, DateOnly and TimeOnly | System.Text.Json strings |
-| Enums | Defined numeric constants. Flags and custom converters are excluded. |
+| Enums | Inputs accept declared numeric constants. Output schemas allow the full range of the underlying integer type. Flags and custom converters are excluded. |
 | Nullable scalars, nullable references | Explicit JSON null is accepted. Method arguments remain required unless a default is provided. |
 | One-dimensional arrays, List and IReadOnlyList | JSON arrays. Byte arrays use base64 strings. |
 | Simple records and DTOs | Public readable properties, nested shapes, JsonPropertyName, unconditional JsonIgnore and JsonRequired |

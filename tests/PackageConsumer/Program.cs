@@ -31,6 +31,24 @@ try
 }
 catch (WebMcpInputException) { }
 
+foreach (var name in new[] { "unknown_operation", "unknown_calculation" })
+{
+    var binding = bindings.Single(tool => tool.Descriptor.Name == name);
+    var value = await binding.Handler(GeneratedToolJson.ParseSchema("{}"), default);
+    using var output = JsonDocument.Parse(binding.Descriptor.OutputSchema!);
+    var shape = output.RootElement;
+    if (name == "unknown_calculation")
+    {
+        value = value.GetProperty("operation");
+        shape = shape.GetProperty("properties").GetProperty("operation");
+    }
+    Check(value.GetInt32() == 42 && !shape.TryGetProperty("enum", out _) &&
+        shape.GetProperty("type").GetString() == "integer" &&
+        shape.GetProperty("minimum").GetInt32() == byte.MinValue &&
+        shape.GetProperty("maximum").GetInt32() == byte.MaxValue,
+        $"The output schema for {name} must allow unnamed values of the underlying type.");
+}
+
 var calculate = bindings.Single(binding => binding.Descriptor.Name == "calculate");
 var product = await calculate.Handler(GeneratedToolJson.ParseSchema(
     """{"calculation":{"operation":1,"input":{"Values":[3,7]}}}"""), default);

@@ -331,6 +331,10 @@ public sealed class ToolGenerator : IIncrementalGenerator
                     Attribute(type, "System.Text.Json.Serialization.JsonConverterAttribute") is not null)
                     return null;
 
+                // System.Text.Json also writes numeric enum values without a declared name.
+                if (!forInput && enumeration.EnumUnderlyingType is { } underlying)
+                    return Scalar(underlying);
+
                 var values = enumeration.GetMembers().OfType<IFieldSymbol>()
                     .Where(field => field.HasConstantValue).Select(field => Constant(field.ConstantValue)!).Distinct().ToArray();
                 return values.Length == 0 ? null : "{\"type\":\"integer\",\"enum\":[" + string.Join(",", values) + "]}";
