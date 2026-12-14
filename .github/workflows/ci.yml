@@ -38,11 +38,8 @@ jobs:
             dotnet test "tests/$suite" -f "$TEST_FRAMEWORK" -c Release --no-build \
               --collect 'XPlat Code Coverage' --logger trx --results-directory "artifacts/$suite"
           done
-      - name: Install Chrome Stable for Playwright
-        shell: pwsh
-        env:
-          TEST_FRAMEWORK: "${{ matrix.framework }}"
-        run: "& ./tests/Integration.Tests/bin/Release/$env:TEST_FRAMEWORK/playwright.ps1 install --with-deps chrome"
+      - name: Check preinstalled Chrome
+        run: /opt/google/chrome/chrome --version
       - name: Browser integration tests
         env:
           TEST_FRAMEWORK: "${{ matrix.framework }}"

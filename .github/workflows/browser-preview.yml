@@ -36,7 +36,8 @@ jobs:
           RUN_AOT: "${{ matrix.aot }}"
         run: dotnet publish samples/InteractiveWebAssembly -c Release -p:RunAOTCompilation="$RUN_AOT" -o artifacts/published
       - run: dotnet build tests/Integration.Tests -c Release -f net11.0
-      - run: pwsh tests/Integration.Tests/bin/Release/net11.0/playwright.ps1 install --with-deps chrome
+      - name: Check preinstalled Chrome
+        run: /opt/google/chrome/chrome --version
       - name: Run Chromium against the published application
         env:
           WEBMCP_CHROMIUM: /opt/google/chrome/chrome
