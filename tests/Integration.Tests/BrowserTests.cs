@@ -375,6 +375,60 @@ public sealed class BrowserTests
             """, tool));
     }
 
+    [BrowserFact("WEBMCP_TEST_URL", "WEBMCP_NATIVE")]
+    [Trait("Browser", "Native")]
+    public async Task NativeAvailabilityRetirementLetsAdmittedCallFinish() =>
+        await CheckNativeRetirementAsync(disposeOwner: false);
+
+    [BrowserFact("WEBMCP_TEST_URL", "WEBMCP_NATIVE")]
+    [Trait("Browser", "Native")]
+    public async Task NativeOwnerDisposalCancelsAnAdmittedCallAfterRetirement() =>
+        await CheckNativeRetirementAsync(disposeOwner: true);
+
+    private static async Task CheckNativeRetirementAsync(bool disposeOwner)
+    {
+        using var playwright = await Playwright.CreateAsync();
+        await using var browser = await LaunchAsync(playwright, native: true);
+        var page = await browser.NewPageAsync();
+        await page.GotoAsync(Environment.GetEnvironmentVariable("WEBMCP_TEST_URL")!);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Lifecycle" }).ClickAsync();
+        await WaitForConditionAsync(() => page.EvaluateAsync<bool>("""
+            async () => (await document.modelContext.getTools()).some(tool => tool.name === 'wait_for_release')
+            """));
+        var tool = await page.EvaluateHandleAsync("""
+            async () => (await document.modelContext.getTools()).find(tool => tool.name === 'wait_for_release')
+            """);
+        await page.EvaluateAsync("""
+            tool => {
+                window.admittedCall = document.modelContext.executeTool(tool, {}).then(
+                    result => ({ completed: true, result: String(result) }),
+                    () => ({ completed: false }));
+            }
+            """, tool);
+        await Assertions.Expect(page.GetByText("Tool call is waiting.", new() { Exact = true })).ToBeVisibleAsync();
+
+        await page.GetByRole(AriaRole.Button, new() { Name = "Withdraw tool" }).ClickAsync();
+        await WaitForConditionAsync(() => page.EvaluateAsync<bool>("""
+            async () => !(await document.modelContext.getTools()).some(tool => tool.name === 'wait_for_release')
+            """));
+        Assert.True(await page.EvaluateAsync<bool>("""
+            tool => document.modelContext.executeTool(tool, {}).then(() => false, () => true)
+            """, tool).WaitAsync(TimeSpan.FromSeconds(10)));
+
+        if (disposeOwner)
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = "Unmount first counter" }).ClickAsync();
+            Assert.False(await page.EvaluateAsync<bool>(
+                "async () => (await admittedCall).completed").WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        else
+        {
+            await page.GetByRole(AriaRole.Button, new() { Name = "Release tool call" }).ClickAsync();
+            Assert.Equal("42", await page.EvaluateAsync<string>(
+                "async () => (await admittedCall).result").WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+    }
+
     private static async Task WaitForConditionAsync(Func<Task<bool>> condition)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

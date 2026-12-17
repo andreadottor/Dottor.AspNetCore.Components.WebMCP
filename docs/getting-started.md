@@ -140,6 +140,8 @@ The [simplified counter](#razor-tools) uses a named scalar and binds the same op
 
 Invoke browser registration after rendering interactively. Keep the lease until its owner is done using the tool.
 
+Disposing the lease withdraws the tool from local and browser invocation and signals the cancellation tokens of in-flight calls. Handlers should observe those tokens. Native WebMCP registration revocation blocks future calls and uses a separate signal for execution cancellation. When a mounted Razor tool becomes unavailable, calls already admitted can finish. A browser execution abort or disposal of the component or registry can still cancel them.
+
 ```csharp
 await using var lease = await registry.RegisterToolAsync(
     new WebMcpToolDescriptor("ping", "Checks whether the app is responding.", """{"type":"object"}"""),

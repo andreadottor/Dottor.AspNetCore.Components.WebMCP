@@ -14,8 +14,12 @@ public interface IWebMcpRegistry
     ValueTask<bool> IsSupportedAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Registers a tool. Dispose the returned lease to remove it.
+    /// Registers a tool in the current scope.
     /// </summary>
+    /// <returns>
+    /// A lease whose disposal withdraws the tool from local and browser invocation
+    /// and requests cancellation of in-flight calls through their cancellation tokens.
+    /// </returns>
     ValueTask<IAsyncDisposable> RegisterToolAsync(
         WebMcpToolDescriptor descriptor, WebMcpHandler handler, CancellationToken cancellationToken = default);
 
@@ -38,6 +42,9 @@ public static class WebMcpRegistryExtensions
     /// <summary>
     /// Registers a typed handler using caller-provided JSON metadata.
     /// </summary>
+    /// <returns>
+    /// A lease whose disposal withdraws the tool and requests cancellation of in-flight calls.
+    /// </returns>
     public static ValueTask<IAsyncDisposable> RegisterToolAsync<TInput, TResult>(
         this IWebMcpRegistry registry, WebMcpToolDescriptor descriptor,
         Func<TInput, CancellationToken, ValueTask<TResult>> handler,
