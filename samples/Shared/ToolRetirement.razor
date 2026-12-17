@@ -1,0 +1,39 @@
+<WebMcpTools Owner="this" />
+
+<section class="panel">
+    <h2>Tool availability</h2>
+    <p aria-live="polite">@(pending is null ? "Ready for a call." : "Tool call is waiting.")</p>
+    <div class="actions">
+        <button @onclick="() => available = !available">@(available ? "Withdraw tool" : "Restore tool")</button>
+        <button @onclick="Release" disabled="@(pending is null)">Release tool call</button>
+    </div>
+</section>
+
+@code {
+    private bool available = true;
+    private TaskCompletionSource? pending;
+    private bool IsAvailable => available;
+
+    [WebMcpTool("wait_for_release", EnabledWhen = nameof(IsAvailable))]
+    [Description("Waits until the tool call is released on the lifecycle page.")]
+    private async Task<int> WaitForReleaseAsync(CancellationToken cancellationToken)
+    {
+        if (pending is not null)
+            throw new InvalidOperationException("A tool call is already waiting.");
+
+        pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        StateHasChanged();
+
+        try
+        {
+            await pending.Task.WaitAsync(cancellationToken);
+            return 42;
+        }
+        finally
+        {
+            pending = null;
+        }
+    }
+
+    private void Release() => pending?.TrySetResult();
+}
